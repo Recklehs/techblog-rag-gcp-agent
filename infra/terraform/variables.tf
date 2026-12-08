@@ -62,9 +62,16 @@ variable "billing_account" {
   description = "결제 계정 ID. 주면 예산 알림을 만든다"
 }
 
-variable "budget_amount_usd" {
-  type    = number
-  default = 30
+variable "budget_amount" {
+  type        = number
+  default     = 13000
+  description = "월 예산 (budget_currency 단위, 정수). 기본: Google Developer Program 월 크레딧 약 ₩13,436 안쪽"
+}
+
+variable "budget_currency" {
+  type        = string
+  default     = "KRW"
+  description = "결제 계정 통화와 같아야 한다(다르면 생성 실패)"
 }
 
 variable "model_location" {

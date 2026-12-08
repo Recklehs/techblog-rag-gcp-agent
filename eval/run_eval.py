@@ -8,7 +8,7 @@
       이미 있는 질문은 건너뛴다(중간에 끊겨도 다시 실행하면 이어서).
       score 순서 확인(check_order) 결과도 같이 남긴다: 'mixed' 가 나오면 search.py 의 순서 가정을 다시 본다.
 
-사용법  uv run python -m eval.run_eval [--configs rag rag|rank] [--limit 3]
+사용법  uv run python -m eval.run_eval [--configs rag rag|rank] [--limit 3] [--yes]   (--yes 없으면 예상 비용만)
 """
 import argparse
 import json
@@ -33,11 +33,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--configs", nargs="+", default=list(CONFIGS), choices=list(CONFIGS))
     ap.add_argument("--limit", type=int, default=None, help="앞에서 N 문항만 (시험용)")
+    ap.add_argument("--yes", action="store_true", help="예상 비용을 보고 실행 (없으면 예상치만 출력)")
     a = ap.parse_args()
     Q = load_questions()[: a.limit]
     assert a.limit or len(Q) == 116, len(Q)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     res = json.loads(OUT.read_text()) if OUT.exists() else {"configs": {}, "runs": {}, "order": {}}
+    from ingest.cost import confirm, estimate_eval
+    confirm(estimate_eval({n: ([q["q"] for i, q in enumerate(Q) if str(i) not in res["runs"].get(n, {})], CONFIGS[n])
+                           for n in a.configs}), a.yes)   # 남은 질문만 센다. --yes 없으면 여기서 끝
     for name in a.configs:
         res["configs"][name] = {**CONFIGS[name], "chunk_k": CHUNK_K, "corpus": os.environ.get("RAG_CORPUS"),
                                 "ranker": os.environ.get("RANKER_MODEL", "semantic-ranker-default@latest") if CONFIGS[name]["rerank"] else None}

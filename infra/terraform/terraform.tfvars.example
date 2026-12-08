@@ -1,5 +1,7 @@
 project_id = "your-project-id"
-# billing_account = "XXXXXX-XXXXXX-XXXXXX"   # 예산 알림
+# billing_account = "XXXXXX-XXXXXX-XXXXXX"   # 예산 알림 (Makefile 은 config.env 의 BILLING_ACCOUNT 를 넘긴다)
+# budget_amount   = 13000
+# budget_currency = "KRW"
 # 2차 apply 때:
 # mcp_image   = "us-central1-docker.pkg.dev/your-project-id/techblog/mcp:v1"
 # agent_image = "us-central1-docker.pkg.dev/your-project-id/techblog/agent:v1"

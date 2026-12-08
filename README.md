@@ -21,7 +21,8 @@
 | `infra/terraform/` | API, 버킷, Artifact Registry, 서비스 계정 2개(최소 권한), Cloud Run 2개, 로그, 예산 알림 |
 | `eval/` | 116문항 검색(`run_eval.py`), 기존 기준선과 비교표(`compare.py`), 채점 함수(`metrics.py`) |
 | `a2a/` | 나중에 (선택) |
-| `docs/decisions.md` | 결정 기록 D-G01~D-G08 |
+| `docs/decisions.md` | 결정 기록 D-G01~D-G09 |
+| `scripts/spend_caps.py` | 지출 상한 예산 2개 (Billing Budget API) |
 
 원문 데이터는 상위 폴더 `../data` 를 읽기만 한다(복사·수정하지 않음).
 
@@ -40,13 +41,14 @@ make tf-init
 
 | 순서 | 명령 | 하는 일 |
 |---|---|---|
-| 1 | `make tf-base` | API 켜기, 버킷, 레지스트리, 서비스 계정, 예산 알림 |
+| 0 | `make caps-plan` → `make caps YES=--yes` | **지출 상한**: aiplatform ₩10,000, Cloud Run ₩3,000 (넘으면 그 서비스 사용이 그달 말까지 멈춤) |
+| 1 | `make tf-base` | API 켜기, 버킷, 레지스트리, 서비스 계정, 전체 알림 예산 ₩13,000 (실제·예측 50/90/100%) |
 | 2 | `make rag-mode` | **RAG Engine 을 Serverless 모드로.** 코퍼스보다 먼저 (기본값 Spanner Basic 은 상시 과금) |
 | 3 | `make rag-create` | 코퍼스 생성 → 출력된 이름을 `config.env` 의 `RAG_CORPUS` 에 |
 | 4 | `make rag-grant` | RAG 서비스 에이전트에 버킷 읽기 권한 (3 에서 서비스 에이전트가 생긴 뒤) |
 | 5 | `make upload` | `build/docs` → `gs://$BUCKET/docs` (약 122MB) |
-| 6 | `make rag-import` → `make rag-status` | 512토큰·겹침 0 으로 가져오기. 부분마다 청크 수를 세고 **90,000 을 넘으면 멈춘다**(KNN 한도 10만, D-G08). 파일 9,384개·청크 수·인덱스 없음 확인 |
-| 7 | `make eval-run` → `make eval-compare` | 116문항 × 2설정 검색, 기준선과 비교표 `eval/out/compare_v4_4.md` |
+| 6 | `make rag-import` (예상 비용 확인) → `make rag-import YES=--yes` → `make rag-status` | 512토큰·겹침 0 으로 가져오기. 부분마다 청크 수를 세고 **90,000 을 넘으면 멈춘다**(KNN 한도 10만, D-G08). 파일 9,384개·청크 수·인덱스 없음 확인 |
+| 7 | `make eval-run` (예상 비용 확인) → `make eval-run YES=--yes` → `make eval-compare` | 116문항 × 2설정 검색, 기준선과 비교표 `eval/out/compare_v4_4.md` |
 | 8 | `make images` | Cloud Build 로 이미지 2개 (출력된 TAG 기억) |
 | 9 | `make deploy TAG=...` | Cloud Run 2개 |
 
@@ -63,7 +65,10 @@ curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "Content-
 - **Vector Search 2.0 인덱스를 만들지 말 것.** 인덱스는 질의가 없어도 존재하는 동안 계속 과금된다. 이 코드는 인덱스를 만들지 않고, `make cleanup` 이 혹시 생긴 인덱스를 찾아 보여 준다.
 - RAG Engine Serverless: 관리 무료. 벡터 저장(Vector Search 2.0), 임베딩(import 때 약 10만 청크 1회 + 질문마다), 랭킹 API 는 쓴 만큼. **예전에 Spanner 모드를 켠 적이 있으면 그쪽은 따로 과금**될 수 있다.
 - Gemini: 질문마다 1~3회 호출. Cloud Run: 최소 인스턴스 0 (요청 없으면 0원), 최대 2.
-- `billing_account` 를 주면 월 $30 예산 알림(50/90/100%). 알림일 뿐 자동으로 멈추지는 않는다.
+- 크레딧은 월 약 ₩13,436 뿐이고 넘으면 카드로 청구된다(유료 계정).
+- 지출 상한(`make caps`): aiplatform ₩10,000, Cloud Run ₩3,000. 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
+- 전체 알림 예산 ₩13,000(Terraform): 알림만, 멈추지 않는다.
+- 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가 기본값은 미확인이므로 config.env 의 `PRICE_*` 를 콘솔 가격으로 채운다.
 - 에이전트는 기본 비공개. `agent_public=true` 로 열면 누구나 Gemini 비용을 쓸 수 있다.
 
 ## 정리

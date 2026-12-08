@@ -209,15 +209,22 @@ resource "google_billing_budget" "monthly" {
   display_name    = "techblog-rag ${var.project_id}"
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]
+    # 크레딧을 빼지 않은 총사용액으로 본다. 크레딧을 포함하면 크레딧이 다 쓰일 때까지 지출이 0 으로 보여 알림이 늦다.
+    credit_types_treatment = "EXCLUDE_ALL_CREDITS"
   }
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.budget_amount_usd)
+      currency_code = var.budget_currency
+      units         = tostring(floor(var.budget_amount))
     }
   }
-  threshold_rules { threshold_percent = 0.5 }
-  threshold_rules { threshold_percent = 0.9 }
-  threshold_rules { threshold_percent = 1.0 }
+  # 실제 지출(CURRENT_SPEND)과 월말 예측(FORECASTED_SPEND) 둘 다 50·90·100%
+  dynamic "threshold_rules" {
+    for_each = setproduct([0.5, 0.9, 1.0], ["CURRENT_SPEND", "FORECASTED_SPEND"])
+    content {
+      threshold_percent = threshold_rules.value[0]
+      spend_basis       = threshold_rules.value[1]
+    }
+  }
   depends_on = [google_project_service.apis]
 }

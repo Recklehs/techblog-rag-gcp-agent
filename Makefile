@@ -1,14 +1,18 @@
 # 실행 순서는 README "실행 순서". 클라우드를 부르는 타깃에는 [클라우드] 표시.
 # 설정: cp config.env.example config.env 후 값 채우기.
 -include config.env
-export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL
+export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL BILLING_ACCOUNT \
+       PRICE_EMBED_PER_1K_CHARS_USD PRICE_RANK_PER_1K_QUERIES_USD USD_KRW
+# 비용 큰 단계(caps, rag-import, eval-run): make rag-import YES=--yes (없으면 예상 비용만 출력)
+YES    ?=
 
 TF      = terraform -chdir=infra/terraform
 TAG    ?= $(shell date +%Y%m%d-%H%M%S)
 REG     = $(REGION)-docker.pkg.dev/$(PROJECT_ID)/techblog
-TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET)
+TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET) \
+          -var billing_account=$(BILLING_ACCOUNT) -var budget_amount=$(BUDGET_AMOUNT) -var budget_currency=$(BUDGET_CURRENCY)
 
-.PHONY: setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
+.PHONY: caps caps-plan caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
         images deploy eval-run eval-compare local-mcp local-agent cleanup cleanup-yes destroy check-env
 
 check-env:
@@ -27,6 +31,13 @@ eval-compare:         ## 비교표 (eval/out/runs_ragengine.json 필요)
 	uv run python -m eval.compare
 
 ## ---- [클라우드] 순서대로 ----
+caps-plan: check-env  ## 0) 지출 상한 예산 2개 내용 보기 (클라우드 호출 없음)
+	uv run python scripts/spend_caps.py plan
+caps: check-env       ## 0) 지출 상한: aiplatform ₩10,000, run ₩3,000 (tf-base 보다 먼저)
+	gcloud services enable billingbudgets.googleapis.com --project $(PROJECT_ID)
+	uv run python scripts/spend_caps.py create $(YES)
+caps-status: check-env
+	uv run python scripts/spend_caps.py status
 tf-base: check-env    ## 1) API, 버킷, Artifact Registry, 서비스 계정, 예산(billing_account 주면)
 	$(TF) apply $(TFVARS)
 rag-mode: check-env   ## 2) RAG Engine 을 Serverless 모드로 (코퍼스 만들기 전에 반드시)
@@ -38,13 +49,13 @@ rag-grant: check-env  ## 4) RAG 서비스 에이전트에 버킷 읽기 권한
 upload: check-env prepare  ## 5) 원문 파일을 버킷으로
 	gcloud storage rsync -r build/docs gs://$(BUCKET)/docs --project $(PROJECT_ID)
 rag-import: check-env ## 6) 가져오기 (512토큰, 겹침 0, 청크 9만 넘으면 멈춤)
-	uv run python -m ingest.rag_setup import
+	uv run python -m ingest.rag_setup import $(YES)
 rag-status: check-env
 	uv run python -m ingest.rag_setup status
 rag-query: check-env  ## 예: make rag-query Q="카프카 무중단 전환"
 	uv run python -m ingest.rag_setup query "$(Q)"
 eval-run: check-env   ## 7) 116문항 검색 (재정렬 끔/켬) -> 그다음 make eval-compare
-	uv run python -m eval.run_eval
+	uv run python -m eval.run_eval $(YES)
 images: check-env prepare  ## 8) Cloud Build 로 이미지 2개
 	gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
 	  --substitutions _DOCKERFILE=mcp_server/Dockerfile,_IMAGE=$(REG)/mcp:$(TAG) .

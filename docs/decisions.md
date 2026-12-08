@@ -78,3 +78,23 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 
 **버린 대안**: 256 유지 + 인덱스 생성(상시 과금), 256 유지 + 말뭉치 줄이기(평가셋 정답 글이 빠질 수 있음).
 **출처**: https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/rag-engine/use-rag-managed-vertex-ai-vector-search
+
+## D-G09. 비용 보호: 지출 상한 2개 + 전체 알림 예산 + 실행 전 예상 비용 확인 (2026-12-08)
+
+**배경**: 프로젝트 `techblog-rag-agent`, 결제 계정은 유료 계정(무료 체험 아님), 통화 KRW. 크레딧은 Google Developer Program 월 크레딧 약 ₩13,436 하나뿐이고 넘으면 카드로 청구된다.
+
+**결정**
+1. **지출 상한(spend cap) 예산 2개** (`scripts/spend_caps.py`, `make caps`, tf-base 보다 먼저):
+   - `aiplatform.googleapis.com`(서비스 ID C7E2-9256-1C43) 월 ₩10,000: RAG Engine, 임베딩, 랭킹, Gemini
+   - `run.googleapis.com`(152E-C115-5142) 월 ₩3,000
+   - 크레딧·할인을 빼지 않은 추정 총비용이 100% 를 넘으면 그 서비스의 새 사용이 그달 말까지 멈춘다. 데이터·리소스는 지워지지 않는다. 즉시 멈추지 않으므로 조금 넘을 수 있다. 풀기: `spend_caps.py lift <이름> --yes`.
+   - Terraform google provider 8.12 의 `google_billing_budget` 스키마에 spend cap 필드가 없어(로컬 `terraform providers schema` 로 확인) Billing Budget API v1 REST 로 만든다. gcloud 명령은 문서에서 찾지 못했다.
+   - API 제약을 따른다: 프로젝트 1개 + 서비스 1개, 월 단위, 알림 기준 정확히 50·80·100%(CURRENT_SPEND), EXCLUDE_ALL_CREDITS, enableProjectLevelRecipients=true, 같은 범위의 예산은 하나만(이미 있으면 건너뜀).
+2. **전체 알림 예산** (Terraform, 프로젝트 전체 범위, 서비스 필터 없음): ₩13,000, 실제 지출과 월말 예측 각각 50·90·100%. 상한 예산과 범위가 달라 겹치지 않는다. 크레딧을 빼지 않은 총사용액 기준(EXCLUDE_ALL_CREDITS): 크레딧을 포함하면 크레딧이 다 쓰일 때까지 지출이 0 으로 보여 알림이 늦다. 통화는 결제 계정과 같은 KRW.
+3. **실행 전 예상 비용** (`ingest/cost.py`): 임베딩 적재(`rag_setup import`)와 평가 검색(`run_eval`)은 사용량(문자 수, 요청 수)을 세어 예상 비용을 출력하고, `--yes`(make 는 `YES=--yes`)가 없으면 클라우드를 부르지 않고 끝낸다. 지출 상한 생성도 `--yes` 가 필요하다.
+
+**한계**
+- 가격 페이지가 자바스크립트로 그려져 단가를 읽지 못했다. 임베딩 1,000자당 $0.000025, 랭킹 1,000요청당 $1 은 **미확인 기본값**이고 출력에 그렇게 표시된다. 콘솔에서 확인한 뒤 config.env 의 `PRICE_*` 에 넣는다.
+- Vector Search 2.0 저장·쓰기·KNN 스캔·aggregate 단가는 찾지 못해 예상치에 넣지 않았다(예상치는 하한). 이 비용은 aiplatform 상한 안에 들어가는지 확인이 필요하다(서비스 표에는 Vector Search 가 따로 없다).
+- 버킷, Artifact Registry, Cloud Build, Logging 은 상한 밖이다(작음). 전체 알림 예산이 본다.
+**출처**: https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps , https://docs.cloud.google.com/billing/docs/how-to/budget-api-spend-cap

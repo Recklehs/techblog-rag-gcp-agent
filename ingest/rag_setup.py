@@ -19,6 +19,7 @@ import argparse
 import os
 import sys
 import time
+from pathlib import Path
 
 REGION = os.environ.get("REGION", "us-central1")
 DISPLAY_NAME = "techblog-v2-s512o0"
@@ -26,6 +27,7 @@ DISPLAY_NAMES = (DISPLAY_NAME, "techblog-v2-s256o0")   # cleanup 이 찾는 이�
 CHUNK_SIZE, CHUNK_OVERLAP = 512, 0   # 256 이면 약 10만 청크 -> KNN 한도(10만) 초과 위험 (D-G08)
 PARTS = ("v1", "addon")
 EXPECTED_FILES = 9384
+DOCS_DIR = Path(__file__).resolve().parents[1] / "build" / "docs"
 
 
 def env(name: str) -> str:
@@ -107,6 +109,8 @@ def cmd_create(_):
 
 
 def cmd_import(a):
+    from ingest.cost import confirm, estimate_import
+    confirm(estimate_import(DOCS_DIR, a.parts), a.yes)   # --yes 없으면 여기서 끝 (클라우드 호출 전)
     from agentplatform import rag
     from ingest import vectorsearch as vs
     corpus, bucket = env("RAG_CORPUS"), env("BUCKET")
@@ -162,9 +166,12 @@ def main():
     i.add_argument("--parts", nargs="+", default=list(PARTS), choices=PARTS)
     i.add_argument("--qpm", type=int, default=1000, help="임베딩 요청 분당 상한 (기본값 1,000 은 문서 기본값)")
     i.add_argument("--timeout", type=int, default=3600)
+    i.add_argument("--yes", action="store_true", help="예상 비용을 보고 실행 (없으면 예상치만 출력)")
     q = sub.add_parser("query")
     q.add_argument("text"); q.add_argument("--rerank", action="store_true")
     a = ap.parse_args()
+    if a.cmd == "import" and not a.yes:   # 예상치만 볼 때는 로그인·클라우드 호출 없이
+        return cmd_import(a)
     init()
     {"mode": cmd_mode, "create": cmd_create, "import": cmd_import, "status": cmd_status, "query": cmd_query}[a.cmd](a)
 

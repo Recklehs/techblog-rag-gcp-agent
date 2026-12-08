@@ -21,10 +21,18 @@ def fake(monkeypatch):
 
 
 def test_import_stops_after_part_over_limit(fake):
-    a = types.SimpleNamespace(parts=["v1", "addon"], qpm=1000, timeout=10)
+    a = types.SimpleNamespace(parts=["v1", "addon"], qpm=1000, timeout=10, yes=True)
     with pytest.raises(SystemExit) as e:
         rag_setup.cmd_import(a)
     assert "95,000" in str(e.value)
     assert [kw["paths"] for kw in fake] == [["gs://b/docs/v1/"]]           # addon 은 가져오지 않음
     cfg = fake[0]["transformation_config"].chunking_config
     assert (cfg.chunk_size, cfg.chunk_overlap) == (512, 0)
+
+
+def test_import_without_yes_only_prints_estimate(fake, capsys):
+    a = types.SimpleNamespace(parts=["v1", "addon"], qpm=1000, timeout=10, yes=False)
+    with pytest.raises(SystemExit) as e:
+        rag_setup.cmd_import(a)
+    assert "--yes" in str(e.value) and fake == []                       # 아무것도 가져오지 않음
+    assert "[예상 비용] 임베딩 적재" in capsys.readouterr().out
