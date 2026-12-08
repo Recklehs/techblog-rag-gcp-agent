@@ -25,9 +25,9 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 **이유**: `vertexai.rag` 와 `vertexai.preview.rag` 는 import 할 때 deprecated 경고를 낸다("agentplatform client 로 옮길 것"). 같은 패키지 안의 `agentplatform.rag` 는 `vertexai.rag` 와 함수 모양이 같아 문서 예제를 그대로 옮길 수 있다.
 **버린 대안**: `agentplatform.Client(...).rag` (새 클라이언트 방식, 문서 예제가 아직 섞여 있어 나중에 옮긴다).
 
-## D-G03. 임베딩: text-multilingual-embedding-002, 청크 256토큰·겹침 0 (2026-12-08)
+## D-G03. 임베딩: text-multilingual-embedding-002, 청크 256토큰·겹침 0 (2026-12-08, 청크 크기는 D-G08 로 변경됨)
 
-**결정**: `publishers/google/models/text-multilingual-embedding-002`. 청킹은 RAG Engine 고정 크기 256토큰, 겹침 0.
+**결정**: `publishers/google/models/text-multilingual-embedding-002`. 청킹은 RAG Engine 고정 크기 256토큰, 겹침 0. → **변경됨: 512토큰·겹침 0 (D-G08)**.
 **이유**
 - 평가셋 116문항 중 50문항(43%)이 한국어 질문 → 영어 글이다. 다국어 모델이 필요하다.
 - RAG Engine 지원 목록(use-embedding-models)은 text-embedding-005(기본, 영어 중심), text-embedding-004, text-multilingual-embedding-002, 그리고 Model Garden 에 직접 배포하는 multilingual-e5 계열이다. **gemini-embedding-001 은 이 목록에 없다**(모델 자체는 GA). 지원이 확인되면 새 코퍼스로 비교한다.
@@ -59,3 +59,22 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 ## D-G07. A2A 는 나중에 (2026-12-08)
 
 **결정**: `a2a/` 폴더만 둔다. MVP 범위 밖(선택). ADK 의 `get_fast_api_app(a2a=True)` 로 붙일 수 있는지부터 본다.
+
+## D-G08. 청크 512토큰·겹침 0, 청크 9만 개 상한, 인덱스 만들지 않음 (2026-12-08, D-G03 의 청크 크기 변경)
+
+**결정**
+- RAG Engine 청크를 **512토큰·겹침 0** 으로 바꾼다(코퍼스 이름 `techblog-v2-s512o0`).
+- `make rag-import` 는 시작 전과 부분(v1, addon)마다 끝난 뒤 컬렉션의 데이터 객체 수(`dataObjects:aggregate` COUNT)를 센다. **90,000 을 넘으면 남은 부분을 가져오지 않고 멈춘다**.
+- Vector Search 2.0 **인덱스는 만들지 않는다**(코드에 없음).
+- `make cleanup` 은 코퍼스마다 컬렉션(`vertex-rag-<id>`)과 인덱스를 확인해 보여 준다. `--yes` 면 인덱스 → 코퍼스 순으로 지운 뒤, 컬렉션이 남았는지 최대 1분 확인하고 남았으면 지운다.
+
+**이유** (use-rag-managed-vertex-ai-vector-search, 2026-12-08 확인)
+- Serverless 는 코퍼스마다 Vector Search 2.0 컬렉션을 하나 만들고 인덱스는 만들지 않는다. 인덱스가 없으면 brute-force KNN 인데, **KNN 은 데이터 객체 100,000개까지만 되고 넘으면 인덱스가 생길 때까지 검색이 실패한다**. 청크 하나가 데이터 객체 하나다.
+- 인덱스는 **질의가 없어도 존재하는 동안 계속 과금**된다(기본 레플리카 2). 데모·평가용 상시 비용을 피한다.
+- 256토큰이면 말뭉치 v2 가 약 10만 청크다(자체 토크나이저 기준 100,407). 한도에 걸린다. 512 는 v1 기준 47,840청크(D-003 표), v2 로 약 5.2만이라 여유가 있다. 토크나이저가 달라 실제 수는 import 후 센 값으로 확인한다.
+- 품질 영향(기존 청크 격자 실험, 평가셋 v1 80문항, qrels v3, 리랭커 없음): nDCG@10 low 기준 256/0 머리말 없음 0.796, 512/0 머리말 없음 0.779, 512/0 머리말 있음 0.781. 256 이 약 0.015 높지만 CI 가 겹친다. 이 수치는 `make eval-compare` 표 끝에 참고로 함께 나온다.
+- 90,000 은 KNN 한도 100,000 에 대한 여유(추가 수집·재import 대비)다.
+- 코퍼스 삭제가 컬렉션·인덱스까지 지우는지는 문서에 없어서 cleanup 이 직접 확인한다.
+
+**버린 대안**: 256 유지 + 인덱스 생성(상시 과금), 256 유지 + 말뭉치 줄이기(평가셋 정답 글이 빠질 수 있음).
+**출처**: https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/rag-engine/use-rag-managed-vertex-ai-vector-search

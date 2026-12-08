@@ -37,7 +37,7 @@ rag-grant: check-env  ## 4) RAG 서비스 에이전트에 버킷 읽기 권한
 	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true
 upload: check-env prepare  ## 5) 원문 파일을 버킷으로
 	gcloud storage rsync -r build/docs gs://$(BUCKET)/docs --project $(PROJECT_ID)
-rag-import: check-env ## 6) 가져오기 (256토큰, 겹침 0)
+rag-import: check-env ## 6) 가져오기 (512토큰, 겹침 0, 청크 9만 넘으면 멈춤)
 	uv run python -m ingest.rag_setup import
 rag-status: check-env
 	uv run python -m ingest.rag_setup status
@@ -64,9 +64,9 @@ local-agent: check-env ## ADK API + 개발 UI (http://127.0.0.1:8000), local-mcp
 	  MCP_URL=http://127.0.0.1:8080/mcp uv run python main.py
 
 ## ---- 정리 [클라우드] ----
-cleanup: check-env    ## 지울 코퍼스 보여주기만 (dry run)
+cleanup: check-env    ## 지울 코퍼스·컬렉션·인덱스 보여주기만 (dry run)
 	uv run python -m ingest.cleanup
-cleanup-yes: check-env ## 코퍼스 삭제
+cleanup-yes: check-env ## 인덱스 -> 코퍼스 삭제, 남은 컬렉션 확인
 	uv run python -m ingest.cleanup --yes
 destroy: check-env    ## Cloud Run, 버킷(파일 포함), 레지스트리, 서비스 계정 삭제. 코퍼스는 cleanup-yes 로 먼저
 	$(TF) destroy $(TFVARS)

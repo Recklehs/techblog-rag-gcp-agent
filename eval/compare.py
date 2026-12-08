@@ -30,6 +30,11 @@ BASE_RUNS = TB / "experiments/2026-11-29_doc2query/runs.json"
 SEEDS = TB / "experiments/2026-11-29_eval_v4/seeds.json"
 QRELS = {"low": DATA / "qrels_v4_4_consensus.jsonl", "high": DATA / "qrels_v4_4_consensus_high.jsonl"}
 BASELINES = ["orig|rr", "d2q_w0.5|rr"]
+# 청크 크기 참고(D-G08): 기존 청크 격자 실험. 평가셋 v1 80문항, qrels v3, 말뭉치 v1, 리랭커 없음, Qwen3-8B dense.
+CHUNK_GRID = {qv: TB / f"experiments/2026-11-28_chunk_grid/results_v3_consensus{'_high' if qv == 'high' else ''}.csv"
+              for qv in ("low", "high")}
+CHUNK_TAGS = {"s256o0_nohdr": "256/0 머리말 없음 (자체 확정 설정, D-008)", "s256o0": "256/0 머리말 있음",
+              "s512o0_nohdr": "512/0 머리말 없음 (자체 예비안)", "s512o0": "512/0 머리말 있음 (RAG Engine 설정과 가장 비슷)"}
 BASE = "orig|rr"
 METRICS = ["ndcg@10", "p@5_rel", "r@10_high", "mrr@10_high"]
 OUT = ROOT / "eval" / "out"
@@ -109,6 +114,22 @@ def write_batches(pairs, rag_raw, Q, out_dir: Path):
                                          "post_head": p["text"][:HEAD_CHARS]}, ensure_ascii=False) + "\n")
 
 
+def chunk_reference() -> list[str]:
+    """기존 격자 실험의 256 vs 512 수치(같은 표의 서로 다른 행). 파일이 없으면 빈 목록."""
+    if not all(p.exists() for p in CHUNK_GRID.values()):
+        return []
+    lines = ["## 참고: 청크 크기 256 vs 512 (기존 청크 격자 실험)", "",
+             "평가셋 v1 80문항, qrels v3, 말뭉치 v1, Qwen3-Embedding-8B dense, 리랭커 없음. 위 표와 질문·등급·말뭉치가 달라 직접 비교하지 않는다.", "",
+             "| 설정 | nDCG@10 low | nDCG@10 high | P@5 low |", "|---|---|---|---|"]
+    lo, hi = (pd.read_csv(CHUNK_GRID[q]) for q in ("low", "high"))
+    for tag, desc in CHUNK_TAGS.items():
+        a = lo[(lo.tag == tag) & (lo.group == "all")].iloc[0]
+        b = hi[(hi.tag == tag) & (hi.group == "all")].iloc[0]
+        lines.append(f"| {tag}: {desc} | {a.ndcg10:.3f} ({a.ndcg10_lo:.3f}~{a.ndcg10_hi:.3f}) | "
+                     f"{b.ndcg10:.3f} ({b.ndcg10_lo:.3f}~{b.ndcg10_hi:.3f}) | {a.p5_rel:.3f} |")
+    return lines + [""]
+
+
 def to_markdown(tables: dict[str, pd.DataFrame]) -> str:
     lines = ["# RAG Engine vs 자체 파이프라인 (평가셋 v4 116문항, qrels v4.4)", "",
              "차이는 orig|rr(자체 dense + Nemotron 리랭커) 대비, 괄호는 95% bootstrap CI. "
@@ -124,7 +145,7 @@ def to_markdown(tables: dict[str, pd.DataFrame]) -> str:
             d = df[df.run == run].set_index("group")
             lines.append(f"| {run} | " + " | ".join(f"{d.loc[g, 'ndcg@10']:.3f} (n={d.loc[g, 'n']})" for g in GROUPS) + " |")
         lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines + chunk_reference())
 
 
 def main():

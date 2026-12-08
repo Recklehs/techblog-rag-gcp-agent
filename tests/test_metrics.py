@@ -59,3 +59,12 @@ def test_compare_end_to_end_with_fake_rag_runs(tmp_path, monkeypatch):
     r = df[(df.run == "rag") & (df.group == "all")].iloc[0]
     assert r["judged@10"] == pytest.approx(1 - 1 / 1160, abs=1e-4)
     assert (out / "compare_v4_4.md").read_text().startswith("# RAG Engine")
+
+
+@needs_data
+def test_chunk_reference_has_256_and_512():
+    lines = compare.chunk_reference()
+    text = "\n".join(lines)
+    assert "| s512o0: " in text and "| s256o0_nohdr: " in text
+    assert "0.796 (0.771~0.820)" in text      # s256o0_nohdr low (D-008)
+    assert "0.781 (0.755~0.806)" in text      # s512o0 low
