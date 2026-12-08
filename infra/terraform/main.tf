@@ -226,6 +226,5 @@ resource "google_billing_budget" "monthly" {
       spend_basis       = threshold_rules.value[1]
     }
   }
-  # 예산만 먼저 만들 수 있게(-target) 다른 API 와 묶지 않는다
-  depends_on = [google_project_service.apis["billingbudgets.googleapis.com"]]
+  # depends_on 없음: -target 이 API 9개를 함께 끌고 오므로. billingbudgets API 는 make budget 이 gcloud 로 켠다
 }

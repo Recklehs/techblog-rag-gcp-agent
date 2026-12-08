@@ -33,11 +33,12 @@ eval-compare:         ## 비교표 (eval/out/runs_ragengine.json 필요)
 
 ## ---- [클라우드] 순서대로 ----
 budget: check-env     ## 0) 전체 알림 예산만 (₩13,000, 실제·예측 50/90/100%)
+	gcloud services enable billingbudgets.googleapis.com cloudresourcemanager.googleapis.com --project $(PROJECT_ID)
 	$(TF) apply $(TFVARS) -target=google_billing_budget.monthly
 caps-plan: check-env  ## 0) 지출 상한 예산 2개 내용 보기 (클라우드 호출 없음)
 	uv run python scripts/spend_caps.py plan
 caps: check-env       ## 0) 지출 상한: aiplatform ₩10,000, run ₩3,000 (tf-base 보다 먼저)
-	gcloud services enable billingbudgets.googleapis.com --project $(PROJECT_ID)
+	gcloud services enable billingbudgets.googleapis.com cloudresourcemanager.googleapis.com --project $(PROJECT_ID)
 	uv run python scripts/spend_caps.py create $(YES)
 caps-status: check-env
 	uv run python scripts/spend_caps.py status

@@ -12,4 +12,7 @@ terraform {
 provider "google" {
   project = var.project_id
   region  = var.region
+  # billingbudgets API 는 사용자 ADC 일 때 쿼터 프로젝트 헤더가 있어야 한다
+  user_project_override = true
+  billing_project       = var.project_id
 }
