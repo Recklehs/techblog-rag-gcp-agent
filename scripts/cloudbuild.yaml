@@ -1,0 +1,10 @@
+# Dockerfile 이 하위 폴더에 있어서 gcloud builds submit --tag 대신 이 설정을 쓴다 (Makefile images).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "${_DOCKERFILE}", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+substitutions:
+  _DOCKERFILE: mcp_server/Dockerfile
+  _IMAGE: ""
+options:
+  dynamicSubstitutions: true

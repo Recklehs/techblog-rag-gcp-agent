@@ -1,0 +1,72 @@
+# 실행 순서는 README "실행 순서". 클라우드를 부르는 타깃에는 [클라우드] 표시.
+# 설정: cp config.env.example config.env 후 값 채우기.
+-include config.env
+export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL
+
+TF      = terraform -chdir=infra/terraform
+TAG    ?= $(shell date +%Y%m%d-%H%M%S)
+REG     = $(REGION)-docker.pkg.dev/$(PROJECT_ID)/techblog
+TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET)
+
+.PHONY: setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
+        images deploy eval-run eval-compare local-mcp local-agent cleanup cleanup-yes destroy check-env
+
+check-env:
+	@test -n "$(PROJECT_ID)" -a "$(PROJECT_ID)" != "your-project-id" || (echo "config.env 의 PROJECT_ID 를 채울 것" && exit 1)
+
+## ---- 로컬 (클라우드 호출 없음) ----
+setup:                ## 의존성 설치 (Python 3.12)
+	uv sync
+test:                 ## 단위·로컬 통합 테스트
+	uv run pytest -q
+prepare:              ## ../data -> build/docs/{v1,addon}/<post_id>.txt, mcp_server/posts_meta.json
+	uv run python ingest/prepare_docs.py
+tf-init:
+	$(TF) init
+eval-compare:         ## 비교표 (eval/out/runs_ragengine.json 필요)
+	uv run python -m eval.compare
+
+## ---- [클라우드] 순서대로 ----
+tf-base: check-env    ## 1) API, 버킷, Artifact Registry, 서비스 계정, 예산(billing_account 주면)
+	$(TF) apply $(TFVARS)
+rag-mode: check-env   ## 2) RAG Engine 을 Serverless 모드로 (코퍼스 만들기 전에 반드시)
+	uv run python -m ingest.rag_setup mode
+rag-create: check-env ## 3) 코퍼스 생성 -> 출력된 이름을 config.env RAG_CORPUS 에
+	uv run python -m ingest.rag_setup create
+rag-grant: check-env  ## 4) RAG 서비스 에이전트에 버킷 읽기 권한
+	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true
+upload: check-env prepare  ## 5) 원문 파일을 버킷으로
+	gcloud storage rsync -r build/docs gs://$(BUCKET)/docs --project $(PROJECT_ID)
+rag-import: check-env ## 6) 가져오기 (256토큰, 겹침 0)
+	uv run python -m ingest.rag_setup import
+rag-status: check-env
+	uv run python -m ingest.rag_setup status
+rag-query: check-env  ## 예: make rag-query Q="카프카 무중단 전환"
+	uv run python -m ingest.rag_setup query "$(Q)"
+eval-run: check-env   ## 7) 116문항 검색 (재정렬 끔/켬) -> 그다음 make eval-compare
+	uv run python -m eval.run_eval
+images: check-env prepare  ## 8) Cloud Build 로 이미지 2개
+	gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
+	  --substitutions _DOCKERFILE=mcp_server/Dockerfile,_IMAGE=$(REG)/mcp:$(TAG) .
+	gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
+	  --substitutions _DOCKERFILE=agent/Dockerfile,_IMAGE=$(REG)/agent:$(TAG) .
+	@echo "make deploy TAG=$(TAG)"
+deploy: check-env     ## 9) Cloud Run 2개 (make deploy TAG=<images 출력>)
+	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true \
+	  -var mcp_image=$(REG)/mcp:$(TAG) -var agent_image=$(REG)/agent:$(TAG) -var rag_corpus=$(RAG_CORPUS) \
+	  -var agent_model=$(AGENT_MODEL)
+
+## ---- 로컬에서 클라우드 리소스로 붙여 보기 [클라우드] ----
+local-mcp: check-env  ## MCP 서버 (http://127.0.0.1:8080/mcp)
+	uv run python -m mcp_server.server
+local-agent: check-env ## ADK API + 개발 UI (http://127.0.0.1:8000), local-mcp 가 떠 있어야 함
+	cd agent && ADK_WEB=1 GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global \
+	  MCP_URL=http://127.0.0.1:8080/mcp uv run python main.py
+
+## ---- 정리 [클라우드] ----
+cleanup: check-env    ## 지울 코퍼스 보여주기만 (dry run)
+	uv run python -m ingest.cleanup
+cleanup-yes: check-env ## 코퍼스 삭제
+	uv run python -m ingest.cleanup --yes
+destroy: check-env    ## Cloud Run, 버킷(파일 포함), 레지스트리, 서비스 계정 삭제. 코퍼스는 cleanup-yes 로 먼저
+	$(TF) destroy $(TFVARS)

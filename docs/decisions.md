@@ -1,0 +1,61 @@
+# 의사결정 기록 (gcp-agent)
+
+techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-G01 부터 쓴다.
+문서 확인일은 모두 2026-12-08. Vertex AI 문서는 "Gemini Enterprise Agent Platform" 으로 개편되어 docs.cloud.google.com/gemini-enterprise-agent-platform/... 에 있다.
+
+---
+
+## D-G01. 리전 us-central1, RAG Engine 은 Serverless 모드 (2026-12-08)
+
+**결정**: us-central1. 코퍼스를 만들기 전에 프로젝트의 RAG Engine 배포 모드를 Serverless 로 바꾼다(`make rag-mode`, 스크립트 첫 단계). `rag_setup.py create` 는 Serverless 가 아니면 거부한다.
+
+**이유**
+- 모드를 고르지 않으면 Spanner 모드(Basic 등급, Spanner 100 processing units + 백업)가 기본이다. 켜져 있는 동안 계속 과금된다. 데모·평가용으로는 맞지 않는다.
+- Serverless 는 관리·오케스트레이션 무료, 벡터 DB 는 RAG 관리 Vector Search 2.0(쓴 만큼)이다. 문서가 "시작하기에 가장 저렴하고 권장"이라고 한다.
+- 제약: Preview, us-central1 전용(허용 목록 불필요), CMEK 미지원, RagManagedDb 를 벡터 DB 로 못 쓴다. 모드를 바꿔도 데이터는 옮겨지거나 지워지지 않고 모드별로 따로 있다.
+
+**버린 대안**: Spanner Basic(상시 과금), 직접 만든 pgvector(이미 techblog-rag 에 있음. 이 프로젝트의 목적은 관리형 스택 경험과 같은 평가셋 비교).
+
+**정리**: `make cleanup`(dry run) → `make cleanup-yes`(코퍼스 삭제). Spanner 모드를 쓴 적이 있으면 `ingest/cleanup.py --spanner-unprovision`.
+**출처**: deployment-modes, serverless-mode, switching-modes, rag-engine-billing 페이지.
+
+## D-G02. SDK: google-cloud-aiplatform 의 `agentplatform` 모듈 (2026-12-08)
+
+**결정**: `from agentplatform import rag` (GA 기능), 모드 전환만 `from agentplatform.preview import rag` (Serverless 클래스가 preview 에만 있음). google-cloud-aiplatform 2.11.0.
+**이유**: `vertexai.rag` 와 `vertexai.preview.rag` 는 import 할 때 deprecated 경고를 낸다("agentplatform client 로 옮길 것"). 같은 패키지 안의 `agentplatform.rag` 는 `vertexai.rag` 와 함수 모양이 같아 문서 예제를 그대로 옮길 수 있다.
+**버린 대안**: `agentplatform.Client(...).rag` (새 클라이언트 방식, 문서 예제가 아직 섞여 있어 나중에 옮긴다).
+
+## D-G03. 임베딩: text-multilingual-embedding-002, 청크 256토큰·겹침 0 (2026-12-08)
+
+**결정**: `publishers/google/models/text-multilingual-embedding-002`. 청킹은 RAG Engine 고정 크기 256토큰, 겹침 0.
+**이유**
+- 평가셋 116문항 중 50문항(43%)이 한국어 질문 → 영어 글이다. 다국어 모델이 필요하다.
+- RAG Engine 지원 목록(use-embedding-models)은 text-embedding-005(기본, 영어 중심), text-embedding-004, text-multilingual-embedding-002, 그리고 Model Garden 에 직접 배포하는 multilingual-e5 계열이다. **gemini-embedding-001 은 이 목록에 없다**(모델 자체는 GA). 지원이 확인되면 새 코퍼스로 비교한다.
+- 256/0 은 techblog-rag 의 확정 청크 설정(D-008, s256o0_nohdr)과 크기를 맞춘 것이다. 단 토크나이저가 다르므로(기준선은 Qwen3) 청크 경계가 같지는 않다.
+- 파일 머리에 제목 한 줄을 넣었다(첫 청크에만 들어감). 기준선은 머리말 없음(nohdr)이 더 좋았으므로 결과 해석 때 감안한다.
+**주의**: 임베딩 모델은 코퍼스를 만든 뒤 바꿀 수 없다.
+
+## D-G04. 원문은 글 하나당 파일 하나, post_id 는 파일 이름 (2026-12-08)
+
+**결정**: `gs://<bucket>/docs/{v1,addon}/<post_id>.txt` (제목 + 빈 줄 + 본문). 회사·제목·URL 은 MCP 이미지 안의 `posts_meta.json` 에서 찾는다.
+**이유**: 검색 결과의 `source_uri` 만으로 post_id 를 되찾아 기존 qrels(글 단위 등급)로 바로 채점할 수 있다. 파일 메타데이터 기능에 기대지 않아도 된다. 부분별 폴더는 import 를 두 번에 나눠 요청당 파일 수 상한(문서에서 확인 못 함) 위험을 줄인다.
+
+## D-G05. 서비스 구성: MCP 서버 + ADK 에이전트, Cloud Run 2개, Terraform (2026-12-08)
+
+**결정**
+- `mcp_server`: 공식 mcp SDK 2.3.0 의 `MCPServer`(1.x 의 FastMCP 가 2.x 에서 이름이 바뀜), 도구 `search_techblog(query, top_k)`. streamable HTTP, 상태 없는 JSON 응답(인스턴스가 늘어도 세션 문제 없음).
+- `agent`: google-adk 2.16.0, 모델 `gemini-3.8-flash`(2026-12 기준 최신 GA Flash, RAG Engine 지원 목록에 있음; gemini-2.5-flash 는 2026-10-20 퇴역). `McpToolset` + `header_provider` 로 요청마다 ID 토큰을 붙인다.
+- 권한: MCP 서비스 계정 = `roles/aiplatform.user`(검색). 에이전트 서비스 계정 = `aiplatform.endpoints.predict` 하나만 담은 사용자 정의 역할 + MCP 서비스의 `run.invoker`. MCP 는 allUsers 없음. 에이전트도 기본은 비공개(`agent_public=false`): ADK API 서버에는 자체 인증이 없어 공개하면 누구나 Gemini 비용을 쓸 수 있다.
+- 로그: Cloud Run 표준 출력 → Cloud Logging(자동). `techblog-*` 서비스 로그를 30일 보존 버킷으로 보내는 sink.
+- 비용: `billing_account` 를 주면 월 예산 알림(50/90/100%). RunPod 크레딧이 0 이 되어 팟이 꺼진 일(techblog-rag 최종 보고 §5)을 되풀이하지 않으려고.
+**버린 대안**: Agent Engine 배포(관리형이지만 Cloud Run 보다 비용·구성이 덜 투명하고 MCP 서버를 따로 둘 곳이 필요), API 키 방식 Gemini 호출(서비스 계정이 더 좁게 관리된다).
+
+## D-G06. 평가: 같은 평가셋·같은 등급·같은 계산 (2026-12-08)
+
+**결정**: 116문항(eval_questions_v4)을 RAG Engine 으로 검색해 상위 50청크를 글 단위로 묶어 상위 10. 설정 두 개: 재정렬 끔(`rag`), Vertex 랭킹 API `semantic-ranker-default@latest` 켬(`rag|rank`). qrels v4.4(low/high)로 nDCG@10, P@5, R@10, MRR@10, bootstrap 95% CI, 기준선 orig|rr 대비 차이 CI. 계산은 pooled_eval.py 를 그대로 옮겼고, 기존 결과(0.7403 / 0.7574, high 0.7464 / 0.7651, 차이 CI 까지)를 재현하는 테스트가 있다.
+**편향 주의**: 기준선의 글은 모두 교차 채점이 끝났지만 RAG Engine 이 새로 가져온 글은 등급이 없어 0점이 된다. 그래서 judged@10 을 같이 내고, 미판정 쌍을 기존 채점 묶음 형식(`eval/out/grading/batch_XX.jsonl`)으로 저장한다. techblog-rag 의 `cross_grade.py` 로 Claude·GPT 교차 채점을 한 뒤 qrels v4.5 로 다시 비교해야 공정한 수치가 된다. 그 전에 나온 수치는 "하한"으로만 쓴다.
+**순서 가정**: RAG Engine 응답 contexts 를 관련도 순으로 보고 그대로 쓴다. run_eval 이 질문마다 score 단조성을 기록하므로 'mixed' 가 많으면 이 가정을 다시 본다.
+
+## D-G07. A2A 는 나중에 (2026-12-08)
+
+**결정**: `a2a/` 폴더만 둔다. MVP 범위 밖(선택). ADK 의 `get_fast_api_app(a2a=True)` 로 붙일 수 있는지부터 본다.

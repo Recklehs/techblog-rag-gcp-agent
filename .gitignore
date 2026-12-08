@@ -1,0 +1,24 @@
+# 비밀값
+.env
+*.env
+!config.env.example
+# 파이썬
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# 만들어지는 데이터 (원본은 ../data, 여기에 복사하지 않는다)
+build/
+eval/out/
+mcp_server/posts_meta.json
+*.jsonl
+*.npy
+*.parquet
+# terraform
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+terraform.tfvars
+.terraform.tfstate.lock.info

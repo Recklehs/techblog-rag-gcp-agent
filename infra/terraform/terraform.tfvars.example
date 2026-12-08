@@ -1,0 +1,7 @@
+project_id = "your-project-id"
+# billing_account = "XXXXXX-XXXXXX-XXXXXX"   # 예산 알림
+# 2차 apply 때:
+# mcp_image   = "us-central1-docker.pkg.dev/your-project-id/techblog/mcp:v1"
+# agent_image = "us-central1-docker.pkg.dev/your-project-id/techblog/agent:v1"
+# rag_corpus  = "projects/123/locations/us-central1/ragCorpora/456"
+# grant_rag_service_agent_bucket_read = true

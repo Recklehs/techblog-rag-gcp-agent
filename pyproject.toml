@@ -1,0 +1,41 @@
+[project]
+name = "techblog-gcp-agent"
+version = "0.1.0"
+description = "techblog-rag on Google Cloud: Vertex AI RAG Engine + MCP server + ADK agent on Cloud Run"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+# 서비스마다 필요한 것만 설치한다: Docker 이미지는 `uv sync --frozen --only-group <그룹>`.
+[dependency-groups]
+rag = [
+    "google-cloud-aiplatform==2.11.0",   # agentplatform.rag (vertexai.rag 는 deprecated 경고)
+]
+mcp = [
+    { include-group = "rag" },
+    "mcp==2.3.0",                        # 2.x: FastMCP -> MCPServer 로 이름이 바뀜
+    "uvicorn==0.56.0",
+]
+agent = [
+    "google-adk==2.16.0",
+    "google-auth==2.63.3",
+    "uvicorn==0.56.0",
+]
+eval = [
+    { include-group = "rag" },
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+]
+dev = [
+    { include-group = "mcp" },
+    { include-group = "agent" },
+    { include-group = "eval" },
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
