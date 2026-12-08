@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기술 블로그 사례 검색</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --bg:#f6f8fa; --accent:#0969da; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color:var(--fg); }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  form { display:flex; gap:8px; margin:16px 0; }
+  textarea { flex:1; min-height:3.2em; padding:10px; font:inherit; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  button { padding:0 18px; font:inherit; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .msg { padding:14px 16px; border-radius:10px; margin:12px 0; white-space:pre-wrap; word-break:break-word; }
+  .q { background:var(--bg); }
+  .a { border:1px solid var(--line); }
+  .err { border:1px solid #cf222e; color:#cf222e; }
+  .cards { display:grid; gap:8px; margin-top:12px; white-space:normal; }
+  .card { display:block; padding:10px 12px; border:1px solid var(--line); border-radius:8px; text-decoration:none; color:inherit; }
+  .card:hover { border-color:var(--accent); }
+  .card b { display:block; }
+  a { color:var(--accent); }
+  #app[hidden], #login[hidden] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>기술 블로그 사례 검색</h1>
+      <div class="muted">국내외 기업 기술 블로그 9,384편에서 비슷한 문제를 겪은 사례를 찾아 근거 링크와 함께 답합니다.</div>
+    </div>
+    <div class="muted" id="who"></div>
+  </header>
+
+  <section id="login">
+    <p>Google 계정으로 로그인하면 하루 정해진 횟수만큼 질문할 수 있습니다.</p>
+    <div id="gbtn"></div>
+  </section>
+
+  <section id="app" hidden>
+    <form id="f">
+      <textarea id="q" maxlength="1000" placeholder="예: 카프카 클러스터를 무중단으로 옮긴 사례" required></textarea>
+      <button id="send">질문</button>
+    </form>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+const CLIENT_ID = "__OAUTH_CLIENT_ID__";
+let token = sessionStorage.getItem("idtoken"), email = "";
+
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Authorization": "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); }
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "요청이 실패했습니다 (" + r.status + ")");
+  return data;
+}
+
+function setRemaining(n) { $("who").textContent = (email ? email + " · " : "") + "오늘 남은 질문 " + n + "회"; }
+
+// 답 텍스트 안의 http(s) 주소만 링크로 바꾼다(HTML 은 넣지 않음)
+function renderText(parent, text) {
+  const re = /https?:\/\/[^\s)\]]+/g; let last = 0, m;
+  while ((m = re.exec(text))) {
+    parent.append(text.slice(last, m.index));
+    const a = el("a", null, m[0]); a.href = m[0]; a.target = "_blank"; a.rel = "noopener noreferrer";
+    parent.append(a); last = m.index + m[0].length;
+  }
+  parent.append(text.slice(last));
+}
+
+async function onLogin(resp) {
+  token = resp.credential; sessionStorage.setItem("idtoken", token); await start();
+}
+function logout() { token = null; sessionStorage.removeItem("idtoken"); $("app").hidden = true; $("login").hidden = false; $("who").textContent = ""; }
+
+async function start() {
+  try {
+    const me = await api("/api/me");
+    email = me.email; setRemaining(me.remaining);
+    $("login").hidden = true; $("app").hidden = false;
+  } catch (e) { logout(); }
+}
+
+$("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = $("q").value.trim(); if (!q) return;
+  $("send").disabled = true;
+  $("log").prepend(el("div", "msg q", q));
+  const pending = el("div", "msg a muted", "검색하고 답을 쓰는 중입니다…");
+  $("log").children[0].after(pending);
+  try {
+    const r = await api("/api/chat", { question: q });
+    const box = el("div", "msg a"); renderText(box, r.answer || "(빈 답)");
+    if (r.sources && r.sources.length) {
+      const cards = el("div", "cards");
+      for (const s of r.sources) {
+        const c = el("a", "card"); c.href = s.url; c.target = "_blank"; c.rel = "noopener noreferrer";
+        c.append(el("b", null, s.title || s.url), el("span", "muted", (s.company || "") + (s.lang ? " · " + s.lang : "")));
+        cards.append(c);
+      }
+      box.append(cards);
+    }
+    pending.replaceWith(box);
+    setRemaining(r.remaining);
+    $("q").value = "";
+  } catch (e) {
+    pending.replaceWith(el("div", "msg err", e.message));
+  } finally { $("send").disabled = false; }
+});
+
+window.onload = () => {
+  google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onLogin });
+  google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", locale: "ko" });
+  if (token) start();
+};
+</script>
+</body>
+</html>

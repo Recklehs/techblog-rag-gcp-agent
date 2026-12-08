@@ -17,7 +17,8 @@ mcp = [
 ]
 agent = [
     "google-adk==2.16.0",
-    "google-auth==2.63.3",
+    "google-auth==2.63.3",               # Google 로그인 ID 토큰 검증(verify_oauth2_token)
+    "google-cloud-firestore==2.34.2",    # 사용자별·전체 일일 횟수
     "uvicorn==0.56.0",
 ]
 eval = [

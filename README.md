@@ -3,8 +3,14 @@
 국내외 기업 기술 블로그 9,384개 글(한국어·영어, techblog-rag 말뭉치 v2)에서 "비슷한 문제를 겪은 사례"를 찾아 주는 에이전트.
 
 ```
-사용자 ─▶ Cloud Run: ADK 에이전트 (Gemini 3.8 Flash)
-              │  MCP (streamable HTTP, ID 토큰)
+브라우저 (채팅 화면, Google 로그인 버튼 → Google ID 토큰)
+   │ HTTPS + Bearer 토큰
+   ▼
+Cloud Run: techblog-agent (공개 주소, 앱이 인증 확인)
+   ├ 토큰 검증 (google-auth, aud = OAuth 클라이언트 ID)
+   ├ 일일 횟수: 사용자 20 / 전체 300 ─▶ Firestore (default) DB
+   └ ADK 에이전트 (Gemini 3.8 Flash), 질문 하나 = 세션 하나(메모리)
+              │  MCP (streamable HTTP, 서비스 계정 ID 토큰)
               ▼
           Cloud Run: MCP 서버 search_techblog ─▶ Vertex AI RAG Engine (Serverless 모드)
                                                    ├ 코퍼스: text-multilingual-embedding-002, 512토큰/겹침 0
@@ -17,11 +23,11 @@
 |---|---|
 | `ingest/` | `prepare_docs.py`(로컬: 글 → 파일), `rag_setup.py`(Serverless 전환, 코퍼스, import), `cleanup.py` |
 | `mcp_server/` | MCP 서버(`search_techblog`), 검색·글 단위 묶기(`search.py`), Dockerfile |
-| `agent/` | ADK 에이전트(`techblog_agent/agent.py`), FastAPI 진입점(`main.py`), Dockerfile |
-| `infra/terraform/` | API, 버킷, Artifact Registry, 서비스 계정 2개(최소 권한), Cloud Run 2개, 로그, 예산 알림 |
+| `agent/` | ADK 에이전트(`techblog_agent/agent.py`), 웹 서버(`web.py`: 로그인·횟수·채팅 API), 횟수 저장(`quota.py`), 화면(`static/index.html`), Dockerfile |
+| `infra/terraform/` | API, 버킷, Artifact Registry, 서비스 계정 2개(최소 권한), Firestore, Cloud Run 2개, 로그, 예산 알림 |
 | `eval/` | 116문항 검색(`run_eval.py`), 기존 기준선과 비교표(`compare.py`), 채점 함수(`metrics.py`) |
 | `a2a/` | 나중에 (선택) |
-| `docs/decisions.md` | 결정 기록 D-G01~D-G09 |
+| `docs/decisions.md` | 결정 기록 D-G01~D-G10 |
 | `scripts/spend_caps.py` | 지출 상한 예산 2개 (Billing Budget API) |
 
 원문 데이터는 상위 폴더 `../data` 를 읽기만 한다(복사·수정하지 않음).
@@ -49,16 +55,24 @@ make tf-init
 | 5 | `make upload` | `build/docs` → `gs://$BUCKET/docs` (약 122MB) |
 | 6 | `make rag-import` (예상 비용 확인) → `make rag-import YES=--yes` → `make rag-status` | 512토큰·겹침 0 으로 가져오기. 부분마다 청크 수를 세고 **90,000 을 넘으면 멈춘다**(KNN 한도 10만, D-G08). 파일 9,384개·청크 수·인덱스 없음 확인 |
 | 7 | `make eval-run` (예상 비용 확인) → `make eval-run YES=--yes` → `make eval-compare` | 116문항 × 2설정 검색, 기준선과 비교표 `eval/out/compare_v4_4.md` |
+| 7.5 | 콘솔 수동 단계 (아래) | OAuth 동의 화면, 웹 클라이언트 ID → `config.env` 의 `OAUTH_CLIENT_ID` |
 | 8 | `make images` | Cloud Build 로 이미지 2개 (출력된 TAG 기억) |
-| 9 | `make deploy TAG=...` | Cloud Run 2개 |
+| 9 | `make deploy TAG=...` | Firestore, Cloud Run 2개. 그다음 출력된 `agent_url` 을 OAuth 클라이언트의 승인된 JavaScript 출처에 추가 |
 
-로컬에서 클라우드 코퍼스에 붙여 보기: `make local-mcp` 와 `make local-agent` (개발 UI http://127.0.0.1:8000).
-배포된 에이전트 호출(비공개 기본값):
-```bash
-curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "Content-Type: application/json" \
-  "$(terraform -chdir=infra/terraform output -raw agent_url)/run" \
-  -d '{"app_name":"techblog_agent","user_id":"u1","session_id":"s1","new_message":{"role":"user","parts":[{"text":"카프카 클러스터를 무중단으로 옮긴 사례"}]}}'
-```
+로컬에서 클라우드 코퍼스에 붙여 보기: `make local-mcp` 와 `make local-agent` (채팅 화면 http://127.0.0.1:8000, 횟수는 메모리).
+ADK 개발 UI 가 필요하면 `make local-agent ADK_DEV=1` (인증 없음, 로컬 전용).
+
+### 콘솔 수동 단계 (Google 로그인)
+
+Terraform 으로 만들 수 없는 부분이다. 프로젝트 `techblog-rag-agent` 에서:
+
+1. **Google 인증 플랫폼 → 브랜딩(OAuth 동의 화면)**: 앱 이름, 지원 이메일. 대상은 **외부**, 범위는 기본(openid, email, profile)만.
+   게시 상태가 "테스트"면 등록한 테스트 사용자만 로그인된다. 아무 Google 계정이나 쓰게 하려면 "프로덕션으로 게시"(기본 범위만 쓰면 Google 검증 심사 없음).
+2. **클라이언트 → 클라이언트 만들기 → 웹 애플리케이션**:
+   - 승인된 JavaScript 출처: `http://127.0.0.1:8000`, `http://localhost:8000` (로컬), 배포 뒤 `https://techblog-agent-....run.app` (`terraform output agent_url`)
+   - 승인된 리디렉션 URI 는 비워 둔다(Sign in with Google 버튼은 JavaScript 출처만 본다)
+3. 나온 **클라이언트 ID**(`....apps.googleusercontent.com`)를 `config.env` 의 `OAUTH_CLIENT_ID` 에. 클라이언트 보안 비밀은 쓰지 않는다(저장하지 말 것).
+4. 배포 뒤 `agent_url` 을 2 의 출처에 추가하고 몇 분 기다린다.
 
 ## 비용 주의
 
@@ -69,7 +83,8 @@ curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "Content-
 - 지출 상한(`make caps`): aiplatform ₩10,000, Cloud Run ₩3,000. 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
 - 전체 알림 예산 ₩13,000(Terraform): 알림만, 멈추지 않는다.
 - 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가는 2026-12-08 가격 페이지 기준(config.env `PRICE_*`).
-- 에이전트는 기본 비공개. `agent_public=true` 로 열면 누구나 Gemini 비용을 쓸 수 있다.
+- 에이전트 서비스는 공개 주소지만 Google 로그인이 있어야 질문할 수 있고, 사용자당 하루 20회·전체 하루 300회(서울 자정 초기화)로 막는다. 그 위에 지출 상한이 있다.
+- Firestore: 질문 1회 = 읽기 2·쓰기 2 (+ 화면 열 때 읽기 1). 무료 사용량 하루 읽기 5만·쓰기 2만, 저장 1GiB (프로젝트당 무료 DB 1개). 전체 300회면 무료 안이다.
 
 ## 정리
 

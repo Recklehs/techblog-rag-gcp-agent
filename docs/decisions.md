@@ -101,3 +101,26 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 **한계**
 - 버킷, Artifact Registry, Cloud Build, Logging 은 상한 밖이다(작음). 전체 알림 예산이 본다.
 **출처**: https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps , https://docs.cloud.google.com/billing/docs/how-to/budget-api-spend-cap
+
+## D-G10. 채팅 화면 + Google 로그인 + 사용자별 일일 횟수 제한 (2026-12-08, D-G05 의 "에이전트 비공개" 변경)
+
+**결정** (사용자 결정: 화면을 만들고, 로그인 사용자별 횟수 제한으로 접근 제어)
+- **화면**: 정적 HTML+JS 한 장(`agent/static/index.html`)을 에이전트 Cloud Run 이 같이 서빙한다. 로그인 버튼, 질문 입력, 답, 근거 글 카드, 남은 횟수. 빌드 도구·별도 호스팅 없음.
+- **로그인**: Google Identity Services(Sign in with Google) 버튼이 Google ID 토큰을 주고, 서버가 `google.oauth2.id_token.verify_oauth2_token`(서명, 만료, 발급자, aud=OAuth 웹 클라이언트 ID)으로 확인한다. `email_verified` 필수, `ALLOWED_EMAILS` 가 있으면 그 계정만. Firebase 는 쓰지 않는다(의존성·설정 단계가 늘고, 토큰 검증만 필요하므로).
+- **횟수**: Firestore Native (default) DB. `usage/<서울 날짜>_<sub>` 와 `usage/<서울 날짜>_all` 두 문서를 한 트랜잭션에서 읽고 둘 다 한도 안일 때만 올린다. 기본 사용자 20회·전체 300회, Terraform 변수·config 로 조정. 넘으면 429 + `Retry-After`(서울 자정까지). 답이 실패해도 횟수는 쓴 것으로 센다(재시도 남용 방지).
+- **경로**: 앱은 `/`, `/api/me`, `/api/chat`, `/healthz` 만 연다. ADK 기본 API·개발 UI(`/run`, `/list-apps` 등)는 배포 앱에 없다(`ADK_DEV=1` 로컬 전용).
+- **공개**: 에이전트 서비스에 allUsers invoker(`agent_public` 기본 true). 보호는 앱 레벨 인증 + 횟수 + 지출 상한 세 겹. MCP 는 계속 비공개(에이전트 서비스 계정만 호출).
+- **세션**: 질문 하나마다 새 메모리 세션을 만들고 답한 뒤 지운다(한 번 묻고 답하기). 인스턴스가 2개여도 세션이 어긋나지 않는다.
+
+**버린 대안**
+- Firebase Authentication: 같은 일을 하지만 Firebase 프로젝트 연결과 SDK 가 더 든다.
+- 세션 유지 `VertexAiSessionService`: Agent Engine(Agent Runtime) 자원 이름이 필요하고(ADK 문서), 세션 가격을 공식 페이지에서 확인하지 못했다. 대화 이어가기가 필요해지면 다시 본다.
+- Cloud SQL: 인스턴스가 켜져 있는 동안 계속 과금.
+
+**비용** (Firestore 무료 사용량, https://firebase.google.com/docs/firestore/quotas, 2026-12-08 확인)
+- 하루 읽기 50,000, 쓰기 20,000, 삭제 20,000, 저장 1GiB, 나가는 전송 월 10GiB. 무료 DB 는 프로젝트당 하나("exactly one free database per project").
+- 질문 1회 = 읽기 2·쓰기 2. 하루 300회면 읽기·쓰기 각각 600 + 화면 열기 읽기 → 무료 안.
+- 무료를 넘었을 때 단가는 가격 페이지를 읽지 못해 확인하지 못했다.
+- Google 로그인(GIS) 자체는 OAuth 클라이언트만 있으면 되고 별도 과금 항목이 없다.
+
+**수동 단계**: OAuth 동의 화면, 웹 클라이언트 ID 발급, 승인된 JavaScript 출처(로컬, Cloud Run URL). README "콘솔 수동 단계".

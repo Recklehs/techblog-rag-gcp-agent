@@ -69,13 +69,14 @@ images: check-env prepare  ## 8) Cloud Build 로 이미지 2개
 deploy: check-env     ## 9) Cloud Run 2개 (make deploy TAG=<images 출력>)
 	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true \
 	  -var mcp_image=$(REG)/mcp:$(TAG) -var agent_image=$(REG)/agent:$(TAG) -var rag_corpus=$(RAG_CORPUS) \
-	  -var agent_model=$(AGENT_MODEL)
+	  -var agent_model=$(AGENT_MODEL) -var oauth_client_id=$(OAUTH_CLIENT_ID) \
+	  -var user_daily_limit=$(USER_DAILY_LIMIT) -var global_daily_limit=$(GLOBAL_DAILY_LIMIT) -var allowed_emails="$(ALLOWED_EMAILS)"
 
 ## ---- 로컬에서 클라우드 리소스로 붙여 보기 [클라우드] ----
 local-mcp: check-env  ## MCP 서버 (http://127.0.0.1:8080/mcp)
 	uv run python -m mcp_server.server
-local-agent: check-env ## ADK API + 개발 UI (http://127.0.0.1:8000), local-mcp 가 떠 있어야 함
-	cd agent && ADK_WEB=1 GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global \
+local-agent: check-env ## 채팅 화면 (http://127.0.0.1:8000, 횟수는 메모리), local-mcp 가 떠 있어야 함. ADK 개발 UI 는 ADK_DEV=1
+	cd agent && QUOTA_BACKEND=memory ADK_DEV=$(ADK_DEV) GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global \
 	  MCP_URL=http://127.0.0.1:8080/mcp uv run python main.py
 
 ## ---- 정리 [클라우드] ----

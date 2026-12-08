@@ -52,8 +52,30 @@ variable "grant_rag_service_agent_bucket_read" {
 
 variable "agent_public" {
   type        = bool
-  default     = false
-  description = "에이전트를 인증 없이 공개할지. ADK API 서버에는 자체 인증이 없어 공개하면 누구나 Gemini 호출 비용을 쓸 수 있다"
+  default     = true
+  description = "에이전트 서비스에 allUsers invoker. 앱이 Google 로그인과 일일 횟수를 직접 확인한다(D-G10). false 면 IAM 으로 막힌다"
+}
+
+variable "oauth_client_id" {
+  type        = string
+  default     = ""
+  description = "Google 로그인용 OAuth 웹 클라이언트 ID (콘솔에서 만든다, README 수동 단계). 비우면 에이전트 서비스를 만들지 않는다"
+}
+
+variable "user_daily_limit" {
+  type    = number
+  default = 20
+}
+
+variable "global_daily_limit" {
+  type    = number
+  default = 300
+}
+
+variable "allowed_emails" {
+  type        = string
+  default     = ""
+  description = "쉼표로 구분한 허용 이메일. 비우면 확인된 Google 계정 누구나(횟수 제한 안에서)"
 }
 
 variable "billing_account" {

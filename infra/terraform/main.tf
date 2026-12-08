@@ -15,6 +15,7 @@ locals {
     "iamcredentials.googleapis.com", # ID 토큰 발급
     "logging.googleapis.com",
     "billingbudgets.googleapis.com",
+    "firestore.googleapis.com", # 사용자별 일일 횟수 (D-G10)
   ])
 }
 
@@ -135,8 +136,25 @@ resource "google_cloud_run_v2_service_iam_member" "agent_invokes_mcp" {
   member   = "serviceAccount:${google_service_account.agent.email}"
 }
 
+# ---------- 횟수 제한 저장소 (D-G10) ----------
+# Native 모드 (default) DB: 프로젝트당 무료 DB 는 하나뿐이고 무료 사용량(하루 읽기 5만·쓰기 2만)이 이 DB 에 붙는다.
+resource "google_firestore_database" "default" {
+  name                    = "(default)"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  delete_protection_state = "DELETE_PROTECTION_DISABLED"
+  deletion_policy         = "DELETE" # destroy 때 같이 지운다(횟수 기록뿐)
+  depends_on              = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "agent_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.agent.email}"
+}
+
 resource "google_cloud_run_v2_service" "agent" {
-  count               = var.agent_image != "" && var.mcp_image != "" ? 1 : 0
+  count               = var.agent_image != "" && var.mcp_image != "" && var.oauth_client_id != "" ? 1 : 0
   name                = "techblog-agent"
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
@@ -172,6 +190,22 @@ resource "google_cloud_run_v2_service" "agent" {
       env {
         name  = "GOOGLE_CLOUD_LOCATION"
         value = var.model_location
+      }
+      env {
+        name  = "OAUTH_CLIENT_ID"
+        value = var.oauth_client_id
+      }
+      env {
+        name  = "USER_DAILY_LIMIT"
+        value = tostring(var.user_daily_limit)
+      }
+      env {
+        name  = "GLOBAL_DAILY_LIMIT"
+        value = tostring(var.global_daily_limit)
+      }
+      env {
+        name  = "ALLOWED_EMAILS"
+        value = var.allowed_emails
       }
     }
   }
