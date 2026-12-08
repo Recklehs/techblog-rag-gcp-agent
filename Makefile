@@ -2,7 +2,8 @@
 # 설정: cp config.env.example config.env 후 값 채우기.
 -include config.env
 export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL BILLING_ACCOUNT \
-       PRICE_EMBED_PER_1K_CHARS_USD PRICE_RANK_PER_1K_QUERIES_USD USD_KRW
+       PRICE_EMBED_PER_1K_CHARS_USD PRICE_RANK_PER_1K_QUERIES_USD PRICE_VS_STORAGE_GIB_HOUR_USD \
+       PRICE_VS_READ_PER_100K_USD PRICE_VS_WRITE_PER_100K_USD USD_KRW
 # 비용 큰 단계(caps, rag-import, eval-run): make rag-import YES=--yes (없으면 예상 비용만 출력)
 YES    ?=
 
@@ -12,7 +13,7 @@ REG     = $(REGION)-docker.pkg.dev/$(PROJECT_ID)/techblog
 TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET) \
           -var billing_account=$(BILLING_ACCOUNT) -var budget_amount=$(BUDGET_AMOUNT) -var budget_currency=$(BUDGET_CURRENCY)
 
-.PHONY: caps caps-plan caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
+.PHONY: budget caps caps-plan caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
         images deploy eval-run eval-compare local-mcp local-agent cleanup cleanup-yes destroy check-env
 
 check-env:
@@ -31,6 +32,8 @@ eval-compare:         ## 비교표 (eval/out/runs_ragengine.json 필요)
 	uv run python -m eval.compare
 
 ## ---- [클라우드] 순서대로 ----
+budget: check-env     ## 0) 전체 알림 예산만 (₩13,000, 실제·예측 50/90/100%)
+	$(TF) apply $(TFVARS) -target=google_billing_budget.monthly
 caps-plan: check-env  ## 0) 지출 상한 예산 2개 내용 보기 (클라우드 호출 없음)
 	uv run python scripts/spend_caps.py plan
 caps: check-env       ## 0) 지출 상한: aiplatform ₩10,000, run ₩3,000 (tf-base 보다 먼저)

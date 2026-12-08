@@ -68,7 +68,7 @@ curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "Content-
 - 크레딧은 월 약 ₩13,436 뿐이고 넘으면 카드로 청구된다(유료 계정).
 - 지출 상한(`make caps`): aiplatform ₩10,000, Cloud Run ₩3,000. 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
 - 전체 알림 예산 ₩13,000(Terraform): 알림만, 멈추지 않는다.
-- 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가 기본값은 미확인이므로 config.env 의 `PRICE_*` 를 콘솔 가격으로 채운다.
+- 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가는 2026-12-08 가격 페이지 기준(config.env `PRICE_*`).
 - 에이전트는 기본 비공개. `agent_public=true` 로 열면 누구나 Gemini 비용을 쓸 수 있다.
 
 ## 정리

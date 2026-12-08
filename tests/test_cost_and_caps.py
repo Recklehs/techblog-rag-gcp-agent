@@ -13,25 +13,35 @@ spec.loader.exec_module(caps)
 def test_estimate_eval_counts_only_todo(monkeypatch):
     monkeypatch.setenv("PRICE_EMBED_PER_1K_CHARS_USD", "1")
     monkeypatch.setenv("PRICE_RANK_PER_1K_QUERIES_USD", "1000")
+    monkeypatch.setenv("PRICE_VS_READ_PER_100K_USD", "100000")   # 읽기 1건 = $1
     monkeypatch.setenv("USD_KRW", "1000")
-    e = cost.estimate_eval({"rag": (["a" * 500], {"rerank": False}), "rag|rank": (["b" * 500, "c" * 1000], {"rerank": True})})
-    assert e["사용량"] == "검색 3회, 재정렬 2회"
-    assert e["usd"] == pytest.approx(2.0 + 2.0) and e["krw"] == pytest.approx(4000) and e["단가 확인"]
+    e = cost.estimate_eval({"rag": (["a" * 500], {"rerank": False}), "rag|rank": (["b" * 500, "c" * 1000], {"rerank": True})},
+                           n_objects=1000)
+    assert e["사용량"].startswith("검색 3회") and "재정렬 2회" in e["사용량"]
+    assert e["items"]["질문 임베딩"] == pytest.approx(2.0)
+    assert e["items"]["랭킹 API"] == pytest.approx(2.0)
+    assert e["items"]["벡터 DB 읽기(KNN)"] == pytest.approx(3 * (1000 / 100 + 50))   # 객체 100개당 1건 + 반환 50건
+    assert e["krw"] == pytest.approx(e["usd"] * 1000)
 
 
 def test_confirm_requires_yes(capsys):
-    e = {"단계": "x", "사용량": "y", "usd": 1.0, "krw": 1450.0, "단가 확인": False, "빠진 항목": "z"}
+    e = {"단계": "x", "사용량": "y", "items": {"a": 1.0}, "usd": 1.0, "krw": 1450.0}
     with pytest.raises(SystemExit):
         cost.confirm(e, yes=False)
-    assert "단가 미확인" in capsys.readouterr().out
+    assert "합계 약 $1.00" in capsys.readouterr().out
     cost.confirm(e, yes=True)
 
 
-def test_estimate_import_counts_chars(tmp_path, monkeypatch):
-    monkeypatch.setenv("PRICE_EMBED_PER_1K_CHARS_USD", "0.5")
+def test_estimate_import_items(tmp_path, monkeypatch):
+    for k in list(cost.DEFAULTS):
+        monkeypatch.delenv(k, raising=False)
     (tmp_path / "v1").mkdir()
-    (tmp_path / "v1" / "a.txt").write_text("가" * 2000)
-    assert cost.estimate_import(tmp_path, ["v1"])["usd"] == pytest.approx(1.0)
+    (tmp_path / "v1" / "a.txt").write_text("a" * 1_673_000)
+    e = cost.estimate_import(tmp_path, ["v1"])
+    assert "청크 약 1,000개" in e["사용량"]
+    assert e["items"]["임베딩"] == pytest.approx(1673 * 0.000025)
+    assert e["items"]["벡터 DB 쓰기"] == pytest.approx(1000 / 1e5 * 0.18)
+    assert set(e["items"]) == {"임베딩", "벡터 DB 쓰기", "청크 수 세기(스캔) 3회", "저장 1개월"}
 
 
 def test_spend_cap_bodies_follow_api_rules():

@@ -226,5 +226,6 @@ resource "google_billing_budget" "monthly" {
       spend_basis       = threshold_rules.value[1]
     }
   }
-  depends_on = [google_project_service.apis]
+  # 예산만 먼저 만들 수 있게(-target) 다른 API 와 묶지 않는다
+  depends_on = [google_project_service.apis["billingbudgets.googleapis.com"]]
 }

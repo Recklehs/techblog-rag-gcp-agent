@@ -91,10 +91,13 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
    - Terraform google provider 8.12 의 `google_billing_budget` 스키마에 spend cap 필드가 없어(로컬 `terraform providers schema` 로 확인) Billing Budget API v1 REST 로 만든다. gcloud 명령은 문서에서 찾지 못했다.
    - API 제약을 따른다: 프로젝트 1개 + 서비스 1개, 월 단위, 알림 기준 정확히 50·80·100%(CURRENT_SPEND), EXCLUDE_ALL_CREDITS, enableProjectLevelRecipients=true, 같은 범위의 예산은 하나만(이미 있으면 건너뜀).
 2. **전체 알림 예산** (Terraform, 프로젝트 전체 범위, 서비스 필터 없음): ₩13,000, 실제 지출과 월말 예측 각각 50·90·100%. 상한 예산과 범위가 달라 겹치지 않는다. 크레딧을 빼지 않은 총사용액 기준(EXCLUDE_ALL_CREDITS): 크레딧을 포함하면 크레딧이 다 쓰일 때까지 지출이 0 으로 보여 알림이 늦다. 통화는 결제 계정과 같은 KRW.
-3. **실행 전 예상 비용** (`ingest/cost.py`): 임베딩 적재(`rag_setup import`)와 평가 검색(`run_eval`)은 사용량(문자 수, 요청 수)을 세어 예상 비용을 출력하고, `--yes`(make 는 `YES=--yes`)가 없으면 클라우드를 부르지 않고 끝낸다. 지출 상한 생성도 `--yes` 가 필요하다.
+3. **실행 전 예상 비용** (`ingest/cost.py`): 임베딩 적재(`rag_setup import`)와 평가 검색(`run_eval`)은 사용량(문자 수, 청크 수, 요청 수)과 항목별 예상 비용(임베딩, 벡터 DB 쓰기·읽기·저장, 랭킹)을 출력하고, `--yes`(make 는 `YES=--yes`)가 없으면 클라우드를 부르지 않고 끝낸다. 지출 상한 생성도 `--yes` 가 필요하다.
+
+**단가** (2026-12-08 가격 페이지 확인, 정가 USD, `ingest/cost.py` 와 config.env `PRICE_*`)
+- 임베딩(비-Gemini 텍스트 임베딩, 온라인) $0.000025 / 1,000자, 랭킹 API $1.00 / 1,000회(문서 100개까지 1회)
+- Agent Retrieval(옛 Vector Search 2.0) 페이로드 DB: 저장 $0.000410959 / GiB·시간, 읽기 $0.06 / 10만 건, 쓰기·수정·삭제 $0.18 / 10만 건. 검색 1회 읽기 = 객체 100개당 1건 + 반환 문서 1개당 1건. ANN 인덱스 CU $0.065~$2.30/시간은 쓰지 않는다.
+- 청크 수는 import 전에는 512토큰 격자 실험 비율(약 1,673자/청크)로 추정한다.
 
 **한계**
-- 가격 페이지가 자바스크립트로 그려져 단가를 읽지 못했다. 임베딩 1,000자당 $0.000025, 랭킹 1,000요청당 $1 은 **미확인 기본값**이고 출력에 그렇게 표시된다. 콘솔에서 확인한 뒤 config.env 의 `PRICE_*` 에 넣는다.
-- Vector Search 2.0 저장·쓰기·KNN 스캔·aggregate 단가는 찾지 못해 예상치에 넣지 않았다(예상치는 하한). 이 비용은 aiplatform 상한 안에 들어가는지 확인이 필요하다(서비스 표에는 Vector Search 가 따로 없다).
 - 버킷, Artifact Registry, Cloud Build, Logging 은 상한 밖이다(작음). 전체 알림 예산이 본다.
 **출처**: https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps , https://docs.cloud.google.com/billing/docs/how-to/budget-api-spend-cap
