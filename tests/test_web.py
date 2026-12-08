@@ -22,7 +22,9 @@ def client(monkeypatch):
         return USERS[tok]
 
     async def fake_run(q, uid):
-        return f"답: {q} [toss] 글(https://ex.com/a)", [{"company": "toss", "title": "글", "url": "https://ex.com/a", "lang": "ko"}]
+        return {"answer": f"답: {q} [toss] 글(https://ex.com/a)", "verified": True, "relevance": 2,
+                "sentences": [{"text": f"답: {q}", "verdict": "supported", "reason": "", "kept": True}],
+                "sources": [{"company": "toss", "title": "글", "url": "https://ex.com/a", "lang": "ko"}]}
 
     monkeypatch.setattr(web, "verify_google_token", verify)
     monkeypatch.setattr(web, "_quota", quota.MemoryQuota(user_limit=2, all_limit=3))
@@ -89,38 +91,61 @@ def test_decide_and_reset():
     assert quota.seconds_to_reset(t) == 61 and quota.today(t) == "2026-12-08"
 
 
-def test_find_and_cite_posts():
-    resp = {"content": [{"type": "text", "text": '[{"post_id":"p1","url":"https://ex.com/a","title":"A","company":"x"},'
-                                                 '{"post_id":"p2","url":"https://ex.com/b","title":"B","company":"y"}]'}]}
-    posts = web.find_posts(resp)
-    assert [p["post_id"] for p in posts] == ["p1", "p2"]
-    cited = web.cited_sources("먼저 https://ex.com/b 그리고 https://ex.com/a", posts + posts)
-    assert [c["url"] for c in cited] == ["https://ex.com/b", "https://ex.com/a"]
-    assert web.cited_sources("링크 없음", posts) == []
+def test_agent_failure_is_502(client, monkeypatch):
+    async def boom(q, uid):
+        raise RuntimeError("down")
+    monkeypatch.setattr(web, "run_agent", boom)
+    r = client.post("/api/chat", json={"question": "a"}, headers=H("alice"))
+    assert r.status_code == 502
 
 
-def test_run_agent_collects_answer_and_cleans_session(monkeypatch):
+def test_chat_returns_verification(client):
+    r = client.post("/api/chat", json={"question": "a"}, headers=H("alice")).json()
+    assert r["verified"] is True and r["sentences"][0]["verdict"] == "supported"
+
+
+def test_pick_result_from_adk_event_json():
+    from google.adk.events import Event, EventActions
+    evs = [Event(author="drafter", actions=EventActions(state_delta={"draft": "x"})),
+           Event(author="techblog_agent", actions=EventActions(state_delta={"result": {"answer": "a"}}))]
+    for dump in ({"by_alias": True}, {"by_alias": False}):
+        js = [e.model_dump(mode="json", exclude_none=True, **dump) for e in evs]
+        assert web.pick_result(js) == {"answer": "a"}
+    assert web.pick_result([]) is None
+
+
+def test_run_agent_calls_adk_api_and_deletes_session(monkeypatch):
     import asyncio
-    from types import SimpleNamespace as NS
 
-    from google.adk.sessions import InMemorySessionService
+    import httpx
+    calls = []
 
-    tool_out = {"content": [{"type": "text", "text": '[{"post_id":"p1","url":"https://ex.com/a","title":"A","company":"x","lang":"ko"}]'}]}
-    events = [NS(get_function_responses=lambda: [NS(response=tool_out)], is_final_response=lambda: False, content=None),
-              NS(get_function_responses=lambda: [], is_final_response=lambda: True,
-                 content=NS(parts=[NS(text="[x] A(https://ex.com/a) 참고")]))]
-    svc = InMemorySessionService()
+    def handler(req: httpx.Request):
+        calls.append((req.method, req.url.path))
+        if req.method == "POST":
+            import json as _j
+            b = _j.loads(req.content)
+            assert b["app_name"] == "techblog_agent" and b["new_message"]["parts"][0]["text"] == "q"
+            return httpx.Response(200, json=[{"actions": {"stateDelta": {"result": {"answer": "ok"}}}}])
+        return httpx.Response(200, json={})
 
-    class FakeRunner:
-        session_service = svc
+    real = httpx.AsyncClient
+    monkeypatch.setattr(web.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    assert asyncio.run(web.run_agent("q", "42")) == {"answer": "ok"}
+    assert calls[0] == ("POST", "/run") and calls[1][0] == "DELETE" and calls[1][1].startswith("/apps/techblog_agent/users/u42/sessions/")
 
-        async def run_async(self, **kw):
-            assert (await svc.get_session(app_name=web.APP_NAME, user_id=kw["user_id"], session_id=kw["session_id"]))
-            for e in events:
-                yield e
 
-    monkeypatch.setattr(web, "_runner", FakeRunner())
-    answer, sources = asyncio.run(web.run_agent("q", "u1"))
-    assert answer.startswith("[x] A") and sources == [{"company": "x", "title": "A", "url": "https://ex.com/a", "lang": "ko"}]
-    left = asyncio.run(svc.list_sessions(app_name=web.APP_NAME, user_id="u1"))
-    assert left.sessions == []   # 답한 뒤 세션을 지운다
+def test_answer_eval_scoring():
+    from eval import answer_eval as E
+    res = {"verified": True, "relevance": 2, "sources": [{"url": "https://ex.com/a"}],
+           "sentences": [{"text": "요약", "verdict": "supported"},
+                         {"text": "- a (https://ex.com/a)", "verdict": "supported"},
+                         {"text": "- b (https://ex.com/a)", "verdict": "insufficient"},
+                         {"text": "- c (https://ex.com/z)", "verdict": "link_not_in_results"}]}
+    s = E.score(res, "https://ex.com/a")
+    assert s["supported"] == 1 / 3 and s["insufficient"] == 1 / 4 and s["link_error"] == 1 / 3 and s["gold_cited"]
+    s2 = E.score({**res, "verified": False}, None)
+    assert s2["supported"] is None and s2["gold_cited"] is None
+    summ = E.summarize([s, s2])
+    assert summ["검증 실패"] == 1 and summ["근거 일치율"] == round(1 / 3, 3)
+    assert E.sample(list(range(116)), 20) == E.sample(list(range(116)), 20) and len(set(E.sample(list(range(116)), 20))) == 20

@@ -47,7 +47,8 @@ resource "google_artifact_registry_repository" "images" {
   depends_on = [google_project_service.apis]
 }
 
-# ---------- 서비스 계정 (최소 권한) ----------
+# ---------- 서비스 계정 (최소 권한, D-G11) ----------
+# web(공개) -> agent(비공개) -> mcp(비공개), agent -> verifier(비공개, A2A)
 resource "google_service_account" "mcp" {
   account_id   = "techblog-mcp"
   display_name = "techblog MCP server (RAG Engine 검색)"
@@ -55,7 +56,17 @@ resource "google_service_account" "mcp" {
 
 resource "google_service_account" "agent" {
   account_id   = "techblog-agent"
-  display_name = "techblog ADK agent (Gemini 호출 + MCP 호출)"
+  display_name = "techblog 답변 에이전트 (Gemini + MCP·verifier 호출)"
+}
+
+resource "google_service_account" "verifier" {
+  account_id   = "techblog-verifier"
+  display_name = "techblog 근거 검증 에이전트 (Gemini 만)"
+}
+
+resource "google_service_account" "web" {
+  account_id   = "techblog-web"
+  display_name = "techblog 화면 서버 (Firestore 횟수 + agent 호출)"
 }
 
 # MCP: RAG Engine 검색(retrieveContexts)과 랭킹. 미리 정의된 역할 중 가장 좁은 것이 aiplatform.user.
@@ -65,7 +76,7 @@ resource "google_project_iam_member" "mcp_aiplatform" {
   member  = "serviceAccount:${google_service_account.mcp.email}"
 }
 
-# 에이전트: Gemini 호출만. aiplatform.user 는 코퍼스 수정·삭제까지 되므로 predict 하나만 담은 사용자 정의 역할을 쓴다.
+# 두 에이전트: Gemini 호출만. aiplatform.user 는 코퍼스 수정·삭제까지 되므로 predict 하나만 담은 사용자 정의 역할을 쓴다.
 resource "google_project_iam_custom_role" "model_invoker" {
   role_id     = "techblogModelInvoker"
   title       = "techblog Gemini invoker"
@@ -73,10 +84,18 @@ resource "google_project_iam_custom_role" "model_invoker" {
   permissions = ["aiplatform.endpoints.predict"]
 }
 
-resource "google_project_iam_member" "agent_model" {
+resource "google_project_iam_member" "model_invoker" {
+  for_each = { agent = google_service_account.agent.email, verifier = google_service_account.verifier.email }
+  project  = var.project_id
+  role     = google_project_iam_custom_role.model_invoker.id
+  member   = "serviceAccount:${each.value}"
+}
+
+# web: 일일 횟수 문서 읽기·쓰기 (D-G10)
+resource "google_project_iam_member" "web_firestore" {
   project = var.project_id
-  role    = google_project_iam_custom_role.model_invoker.id
-  member  = "serviceAccount:${google_service_account.agent.email}"
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.web.email}"
 }
 
 # RAG Engine 이 import 때 버킷을 읽는다. 서비스 에이전트는 첫 코퍼스를 만들 때 생긴다.
@@ -85,55 +104,6 @@ resource "google_storage_bucket_iam_member" "rag_reads_bucket" {
   bucket = google_storage_bucket.docs.name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-vertex-rag.iam.gserviceaccount.com"
-}
-
-# ---------- Cloud Run ----------
-resource "google_cloud_run_v2_service" "mcp" {
-  count               = var.mcp_image != "" ? 1 : 0
-  name                = "techblog-mcp"
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_ALL"
-  deletion_protection = false
-  template {
-    service_account = google_service_account.mcp.email
-    scaling {
-      min_instance_count = 0
-      max_instance_count = 2
-    }
-    containers {
-      image = var.mcp_image
-      resources {
-        limits   = { cpu = "1", memory = "512Mi" }
-        cpu_idle = true
-      }
-      env {
-        name  = "PROJECT_ID"
-        value = var.project_id
-      }
-      env {
-        name  = "REGION"
-        value = var.region
-      }
-      env {
-        name  = "RAG_CORPUS"
-        value = var.rag_corpus
-      }
-      env {
-        name  = "RERANK"
-        value = var.mcp_rerank ? "1" : "0"
-      }
-    }
-  }
-  depends_on = [google_project_service.apis]
-}
-
-# MCP 는 인증 필요: 에이전트 서비스 계정만 호출할 수 있다 (allUsers 없음).
-resource "google_cloud_run_v2_service_iam_member" "agent_invokes_mcp" {
-  count    = var.mcp_image != "" ? 1 : 0
-  name     = google_cloud_run_v2_service.mcp[0].name
-  location = var.region
-  role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.agent.email}"
 }
 
 # ---------- 횟수 제한 저장소 (D-G10) ----------
@@ -147,77 +117,83 @@ resource "google_firestore_database" "default" {
   depends_on              = [google_project_service.apis]
 }
 
-resource "google_project_iam_member" "agent_firestore" {
-  project = var.project_id
-  role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.agent.email}"
+# ---------- Cloud Run 4개 (D-G11) ----------
+# 이미지 4개와 OAuth 클라이언트 ID 가 모두 있을 때만 만든다(2차 apply).
+locals {
+  run_ready = alltrue([for v in [var.mcp_image, var.agent_image, var.verifier_image, var.web_image, var.oauth_client_id] : v != ""])
+  # Cloud Run 주소 규칙(https://<서비스>-<프로젝트 번호>.<리전>.run.app): 서비스끼리 서로의 주소를 순환 없이 넘긴다
+  run_url = { for n in ["mcp", "agent", "verifier", "web"] : n => "https://techblog-${n}-${data.google_project.this.number}.${var.region}.run.app" }
+  run_services = {
+    mcp = {
+      image = var.mcp_image, sa = google_service_account.mcp.email, memory = "512Mi", max = 2
+      env   = { PROJECT_ID = var.project_id, REGION = var.region, RAG_CORPUS = var.rag_corpus, RERANK = var.mcp_rerank ? "1" : "0" }
+    }
+    verifier = {
+      image = var.verifier_image, sa = google_service_account.verifier.email, memory = "512Mi", max = 2
+      env = { PUBLIC_URL = local.run_url.verifier, AGENT_MODEL = var.agent_model, GOOGLE_GENAI_USE_VERTEXAI = "TRUE",
+      GOOGLE_CLOUD_PROJECT = var.project_id, GOOGLE_CLOUD_LOCATION = var.model_location }
+    }
+    agent = {
+      image = var.agent_image, sa = google_service_account.agent.email, memory = "1Gi", max = 2
+      env = { MCP_URL = "${local.run_url.mcp}/mcp", VERIFIER_URL = local.run_url.verifier, VERIFY_TIMEOUT = "15",
+        AGENT_MODEL = var.agent_model, GOOGLE_GENAI_USE_VERTEXAI = "TRUE", GOOGLE_CLOUD_PROJECT = var.project_id,
+      GOOGLE_CLOUD_LOCATION = var.model_location }
+    }
+    web = {
+      image = var.web_image, sa = google_service_account.web.email, memory = "512Mi", max = 2
+      env = { AGENT_URL = local.run_url.agent, OAUTH_CLIENT_ID = var.oauth_client_id, GOOGLE_CLOUD_PROJECT = var.project_id,
+        USER_DAILY_LIMIT = tostring(var.user_daily_limit), GLOBAL_DAILY_LIMIT = tostring(var.global_daily_limit),
+      ALLOWED_EMAILS = var.allowed_emails }
+    }
+  }
 }
 
-resource "google_cloud_run_v2_service" "agent" {
-  count               = var.agent_image != "" && var.mcp_image != "" && var.oauth_client_id != "" ? 1 : 0
-  name                = "techblog-agent"
+resource "google_cloud_run_v2_service" "svc" {
+  for_each            = local.run_ready ? local.run_services : {}
+  name                = "techblog-${each.key}"
   location            = var.region
-  ingress             = "INGRESS_TRAFFIC_ALL"
+  ingress             = "INGRESS_TRAFFIC_ALL" # 접근은 IAM(run.invoker)으로 막는다. web 만 allUsers
   deletion_protection = false
   template {
-    service_account = google_service_account.agent.email
+    service_account = each.value.sa
     scaling {
       min_instance_count = 0
-      max_instance_count = 2
+      max_instance_count = each.value.max
     }
     containers {
-      image = var.agent_image
+      image = each.value.image
       resources {
-        limits   = { cpu = "1", memory = "1Gi" }
+        limits   = { cpu = "1", memory = each.value.memory }
         cpu_idle = true
       }
-      env {
-        name  = "MCP_URL"
-        value = "${google_cloud_run_v2_service.mcp[0].uri}/mcp"
-      }
-      env {
-        name  = "AGENT_MODEL"
-        value = var.agent_model
-      }
-      env {
-        name  = "GOOGLE_GENAI_USE_VERTEXAI"
-        value = "TRUE"
-      }
-      env {
-        name  = "GOOGLE_CLOUD_PROJECT"
-        value = var.project_id
-      }
-      env {
-        name  = "GOOGLE_CLOUD_LOCATION"
-        value = var.model_location
-      }
-      env {
-        name  = "OAUTH_CLIENT_ID"
-        value = var.oauth_client_id
-      }
-      env {
-        name  = "USER_DAILY_LIMIT"
-        value = tostring(var.user_daily_limit)
-      }
-      env {
-        name  = "GLOBAL_DAILY_LIMIT"
-        value = tostring(var.global_daily_limit)
-      }
-      env {
-        name  = "ALLOWED_EMAILS"
-        value = var.allowed_emails
+      dynamic "env" {
+        for_each = each.value.env
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
     }
   }
-  depends_on = [google_project_service.apis]
+  depends_on = [google_project_service.apis, google_firestore_database.default]
 }
 
-resource "google_cloud_run_v2_service_iam_member" "agent_public" {
-  count    = var.agent_public && length(google_cloud_run_v2_service.agent) > 0 ? 1 : 0
-  name     = google_cloud_run_v2_service.agent[0].name
+# 서비스 간 호출 권한: 호출하는 쪽 서비스 계정 -> 받는 쪽 서비스의 run.invoker
+locals {
+  invokers = {
+    agent_to_mcp      = { svc = "mcp", member = "serviceAccount:${google_service_account.agent.email}" }
+    agent_to_verifier = { svc = "verifier", member = "serviceAccount:${google_service_account.agent.email}" }
+    web_to_agent      = { svc = "agent", member = "serviceAccount:${google_service_account.web.email}" }
+    public_web        = { svc = "web", member = "allUsers" } # 앱이 Google 로그인·일일 횟수를 직접 확인한다(D-G10)
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "invoker" {
+  for_each = local.run_ready ? local.invokers : {}
+  name     = google_cloud_run_v2_service.svc[each.value.svc].name
   location = var.region
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = each.value.member
 }
 
 # ---------- 로그 ----------

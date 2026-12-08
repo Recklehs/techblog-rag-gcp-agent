@@ -1,6 +1,11 @@
 output "bucket" { value = google_storage_bucket.docs.name }
 output "registry" { value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}" }
-output "mcp_url" { value = length(google_cloud_run_v2_service.mcp) > 0 ? "${google_cloud_run_v2_service.mcp[0].uri}/mcp" : "" }
-output "agent_url" { value = length(google_cloud_run_v2_service.agent) > 0 ? google_cloud_run_v2_service.agent[0].uri : "" }
-output "mcp_service_account" { value = google_service_account.mcp.email }
-output "agent_service_account" { value = google_service_account.agent.email }
+# 공개 주소는 web 하나. 나머지는 비공개(IAM)
+output "web_url" { value = local.run_ready ? google_cloud_run_v2_service.svc["web"].uri : "" }
+output "service_urls" { value = { for k, v in google_cloud_run_v2_service.svc : k => v.uri } }
+output "service_accounts" {
+  value = { for k, v in {
+    mcp      = google_service_account.mcp, agent = google_service_account.agent,
+    verifier = google_service_account.verifier, web = google_service_account.web
+  } : k => v.email }
+}

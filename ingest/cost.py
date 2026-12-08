@@ -94,6 +94,28 @@ def estimate_eval(todo: dict[str, tuple[list[str], dict]], n_objects: int = 52_0
             "사용량": f"검색 {n_search}회(컬렉션 약 {n_objects:,}객체), 재정렬 {n_rank}회", **_krw(items, p)}
 
 
+# 답변 품질 평가(eval/answer_eval.py) 가정: 질문 하나에 검색 1.5회, Gemini 호출 = 초안 에이전트 2회 + 검증 에이전트 1회.
+# 토큰은 발췌 1,200자 x 5글 기준 대략값(D-G11). Gemini 단가는 확인하지 못했으므로 config.env 에 넣어야 금액이 나온다.
+ANSWER_SEARCHES_PER_Q = 1.5
+ANSWER_TOKENS_PER_Q = {"in": 2 * 4000 + 3500, "out": 2 * 300 + 400}
+
+
+def estimate_answer_eval(questions: list[str], n_objects: int = 52_000) -> dict:
+    p = prices()
+    gin, gout = (float(os.environ.get(k) or 0) for k in ("PRICE_GEMINI_IN_PER_1M_USD", "PRICE_GEMINI_OUT_PER_1M_USD"))
+    n = len(questions)
+    tin, tout = n * ANSWER_TOKENS_PER_Q["in"], n * ANSWER_TOKENS_PER_Q["out"]
+    items = {
+        "질문 임베딩": ANSWER_SEARCHES_PER_Q * sum(len(q) for q in questions) / 1000 * p["PRICE_EMBED_PER_1K_CHARS_USD"],
+        "벡터 DB 읽기(KNN)": ANSWER_SEARCHES_PER_Q * n * search_reads(n_objects) / 1e5 * p["PRICE_VS_READ_PER_100K_USD"],
+        "Gemini 입력" + ("" if gin else " (단가 미설정: PRICE_GEMINI_IN_PER_1M_USD)"): tin / 1e6 * gin,
+        "Gemini 출력" + ("" if gout else " (단가 미설정: PRICE_GEMINI_OUT_PER_1M_USD)"): tout / 1e6 * gout,
+    }
+    return {"단계": "답변 품질 평가 (답변 에이전트 + 근거 검증 에이전트)",
+            "사용량": f"질문 {n}개, 검색 약 {ANSWER_SEARCHES_PER_Q * n:.0f}회, Gemini 호출 약 {3 * n}회(입력 약 {tin:,}·출력 약 {tout:,} 토큰, 추정)",
+            **_krw(items, p)}
+
+
 def confirm(est: dict, yes: bool):
     """예상치를 출력하고, --yes 가 없으면 종료한다."""
     fx = prices()["USD_KRW"]

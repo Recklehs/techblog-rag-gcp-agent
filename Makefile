@@ -3,18 +3,22 @@
 -include config.env
 export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL BILLING_ACCOUNT \
        PRICE_EMBED_PER_1K_CHARS_USD PRICE_RANK_PER_1K_QUERIES_USD PRICE_VS_STORAGE_GIB_HOUR_USD \
-       PRICE_VS_READ_PER_100K_USD PRICE_VS_WRITE_PER_100K_USD USD_KRW
-# 비용 큰 단계(caps, rag-import, eval-run): make rag-import YES=--yes (없으면 예상 비용만 출력)
+       PRICE_VS_READ_PER_100K_USD PRICE_VS_WRITE_PER_100K_USD USD_KRW \
+       PRICE_GEMINI_IN_PER_1M_USD PRICE_GEMINI_OUT_PER_1M_USD OAUTH_CLIENT_ID USER_DAILY_LIMIT GLOBAL_DAILY_LIMIT ALLOWED_EMAILS
+# 비용 큰 단계(caps, rag-import, eval-run, answer-eval): make rag-import YES=--yes (없으면 예상 비용만 출력)
 YES    ?=
 
 TF      = terraform -chdir=infra/terraform
 TAG    ?= $(shell date +%Y%m%d-%H%M%S)
 REG     = $(REGION)-docker.pkg.dev/$(PROJECT_ID)/techblog
+# 이미지 하나 빌드: $(call build,<Dockerfile>,<이름>)
+build = gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
+	  --substitutions _DOCKERFILE=$(1),_IMAGE=$(REG)/$(2):$(TAG) .
 TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET) \
           -var billing_account=$(BILLING_ACCOUNT) -var budget_amount=$(BUDGET_AMOUNT) -var budget_currency=$(BUDGET_CURRENCY)
 
 .PHONY: budget caps caps-plan caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
-        images deploy eval-run eval-compare local-mcp local-agent cleanup cleanup-yes destroy check-env
+        images deploy answer-eval eval-run eval-compare local-mcp local-verifier local-agent local-web cleanup cleanup-yes destroy check-env
 
 check-env:
 	@test -n "$(PROJECT_ID)" -a "$(PROJECT_ID)" != "your-project-id" || (echo "config.env 의 PROJECT_ID 를 채울 것" && exit 1)
@@ -60,29 +64,39 @@ rag-query: check-env  ## 예: make rag-query Q="카프카 무중단 전환"
 	uv run python -m ingest.rag_setup query "$(Q)"
 eval-run: check-env   ## 7) 116문항 검색 (재정렬 끔/켬) -> 그다음 make eval-compare
 	uv run python -m eval.run_eval $(YES)
-images: check-env prepare  ## 8) Cloud Build 로 이미지 2개
-	gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
-	  --substitutions _DOCKERFILE=mcp_server/Dockerfile,_IMAGE=$(REG)/mcp:$(TAG) .
-	gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config scripts/cloudbuild.yaml \
-	  --substitutions _DOCKERFILE=agent/Dockerfile,_IMAGE=$(REG)/agent:$(TAG) .
+images: check-env prepare  ## 8) Cloud Build 로 이미지 4개 (mcp, verifier, agent, web)
+	$(call build,mcp_server/Dockerfile,mcp)
+	$(call build,verifier/Dockerfile,verifier)
+	$(call build,agent/Dockerfile,agent)
+	$(call build,web/Dockerfile,web)
 	@echo "make deploy TAG=$(TAG)"
-deploy: check-env     ## 9) Cloud Run 2개 (make deploy TAG=<images 출력>)
-	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true \
-	  -var mcp_image=$(REG)/mcp:$(TAG) -var agent_image=$(REG)/agent:$(TAG) -var rag_corpus=$(RAG_CORPUS) \
+deploy: check-env     ## 9) Firestore + Cloud Run 4개 (make deploy TAG=<images 출력>, OAUTH_CLIENT_ID 필요)
+	@test -n "$(OAUTH_CLIENT_ID)" || (echo "config.env 의 OAUTH_CLIENT_ID 를 채울 것 (README 콘솔 수동 단계)" && exit 1)
+	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true -var rag_corpus=$(RAG_CORPUS) \
+	  -var mcp_image=$(REG)/mcp:$(TAG) -var verifier_image=$(REG)/verifier:$(TAG) \
+	  -var agent_image=$(REG)/agent:$(TAG) -var web_image=$(REG)/web:$(TAG) \
 	  -var agent_model=$(AGENT_MODEL) -var oauth_client_id=$(OAUTH_CLIENT_ID) \
 	  -var user_daily_limit=$(USER_DAILY_LIMIT) -var global_daily_limit=$(GLOBAL_DAILY_LIMIT) -var allowed_emails="$(ALLOWED_EMAILS)"
+answer-eval: check-env ## 10) 답변 품질 20문항 (배포된 agent, 근거 검증 에이전트 판정) -> eval/out/answer_eval.md
+	AGENT_URL=$$($(TF) output -json service_urls | python3 -c 'import json,sys;print(json.load(sys.stdin)["agent"])') \
+	ID_TOKEN=$$(gcloud auth print-identity-token) uv run python -m eval.answer_eval $(YES)
 
 ## ---- 로컬에서 클라우드 리소스로 붙여 보기 [클라우드] ----
 local-mcp: check-env  ## MCP 서버 (http://127.0.0.1:8080/mcp)
 	uv run python -m mcp_server.server
-local-agent: check-env ## 채팅 화면 (http://127.0.0.1:8000, 횟수는 메모리), local-mcp 가 떠 있어야 함. ADK 개발 UI 는 ADK_DEV=1
-	cd agent && QUOTA_BACKEND=memory ADK_DEV=$(ADK_DEV) GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global \
-	  MCP_URL=http://127.0.0.1:8080/mcp uv run python main.py
+VERTEX_ENV = GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global
+local-verifier: check-env ## 근거 검증 에이전트 A2A 서버 (http://127.0.0.1:8090, 카드 /.well-known/agent-card.json)
+	cd verifier && $(VERTEX_ENV) uv run python main.py
+local-agent: check-env ## 답변 에이전트 ADK API (http://127.0.0.1:8000). local-mcp, local-verifier 필요. 개발 UI 는 ADK_WEB=1
+	cd agent && ADK_WEB=$(ADK_WEB) $(VERTEX_ENV) MCP_URL=http://127.0.0.1:8080/mcp VERIFIER_URL=http://127.0.0.1:8090 \
+	  uv run python main.py
+local-web: check-env  ## 채팅 화면 (http://127.0.0.1:8081, 횟수는 메모리). local-agent 필요
+	cd web && QUOTA_BACKEND=memory AGENT_URL=http://127.0.0.1:8000 uv run python web.py
 
 ## ---- 정리 [클라우드] ----
 cleanup: check-env    ## 지울 코퍼스·컬렉션·인덱스 보여주기만 (dry run)
 	uv run python -m ingest.cleanup
 cleanup-yes: check-env ## 인덱스 -> 코퍼스 삭제, 남은 컬렉션 확인
 	uv run python -m ingest.cleanup --yes
-destroy: check-env    ## Cloud Run, 버킷(파일 포함), 레지스트리, 서비스 계정 삭제. 코퍼스는 cleanup-yes 로 먼저
+destroy: check-env    ## Cloud Run 4개, Firestore, 버킷(파일 포함), 레지스트리, 서비스 계정 삭제. 코퍼스는 cleanup-yes 로 먼저
 	$(TF) destroy $(TFVARS)

@@ -18,13 +18,13 @@ variable "bucket_name" {
 variable "mcp_image" {
   type        = string
   default     = ""
-  description = "MCP 서버 이미지. 비우면 Cloud Run 서비스를 만들지 않는다(1차 apply 는 버킷·레지스트리·계정만)"
+  description = "MCP 서버 이미지. 이미지 4개 중 하나라도 비면 Cloud Run 서비스를 만들지 않는다(1차 apply 는 버킷·레지스트리·계정만)"
 }
 
 variable "agent_image" {
   type        = string
   default     = ""
-  description = "에이전트 이미지. 비우면 만들지 않는다"
+  description = "답변 에이전트 이미지"
 }
 
 variable "rag_corpus" {
@@ -50,16 +50,22 @@ variable "grant_rag_service_agent_bucket_read" {
   description = "RAG Engine 서비스 에이전트에 버킷 읽기 권한. 서비스 에이전트는 첫 코퍼스를 만들 때 생기므로 그 뒤 true 로 다시 apply"
 }
 
-variable "agent_public" {
-  type        = bool
-  default     = true
-  description = "에이전트 서비스에 allUsers invoker. 앱이 Google 로그인과 일일 횟수를 직접 확인한다(D-G10). false 면 IAM 으로 막힌다"
+variable "verifier_image" {
+  type        = string
+  default     = ""
+  description = "근거 검증 에이전트 이미지 (D-G11)"
+}
+
+variable "web_image" {
+  type        = string
+  default     = ""
+  description = "화면 서버 이미지 (D-G10)"
 }
 
 variable "oauth_client_id" {
   type        = string
   default     = ""
-  description = "Google 로그인용 OAuth 웹 클라이언트 ID (콘솔에서 만든다, README 수동 단계). 비우면 에이전트 서비스를 만들지 않는다"
+  description = "Google 로그인용 OAuth 웹 클라이언트 ID (콘솔에서 만든다, README 수동 단계). 비우면 Cloud Run 서비스를 만들지 않는다"
 }
 
 variable "user_daily_limit" {

@@ -27,6 +27,13 @@
   .card b { display:block; }
   a { color:var(--accent); }
   #app[hidden], #login[hidden] { display:none; }
+  .line { display:block; margin:2px 0; }
+  .tag { display:inline-block; font-size:.75rem; padding:0 6px; margin-left:6px; border-radius:10px; vertical-align:middle; white-space:nowrap; }
+  .ok { background:#dafbe1; color:#1a7f37; }
+  .unk { background:#fff8c5; color:#9a6700; }
+  .bad { background:#ffebe9; color:#cf222e; }
+  details { margin-top:10px; font-size:.9rem; color:var(--muted); white-space:normal; }
+  details li { margin:4px 0; }
 </style>
 </head>
 <body>
@@ -34,7 +41,7 @@
   <header>
     <div>
       <h1>기술 블로그 사례 검색</h1>
-      <div class="muted">국내외 기업 기술 블로그 9,384편에서 비슷한 문제를 겪은 사례를 찾아 근거 링크와 함께 답합니다.</div>
+      <div class="muted">국내외 기업 기술 블로그 9,384편에서 비슷한 문제를 겪은 사례를 찾아 근거 링크와 함께 답합니다. 문장마다 별도 검증 에이전트가 근거를 확인합니다.</div>
     </div>
     <div class="muted" id="who"></div>
   </header>
@@ -84,6 +91,30 @@ function renderText(parent, text) {
   parent.append(text.slice(last));
 }
 
+const TAG = { supported: ["근거 확인됨", "ok"], unverified: ["검증 안 됨", "unk"],
+              insufficient: ["근거 부족", "bad"], link_not_in_results: ["검색 결과에 없는 링크", "bad"] };
+function tag(v) { const [t, c] = TAG[v] || ["?", "unk"]; return el("span", "tag " + c, t); }
+
+// 남긴 문장마다 검증 결과를 붙이고, 뺀 문장은 접어서 이유와 함께 보여 준다
+function renderAnswer(box, r) {
+  const rows = r.sentences || [];
+  const kept = rows.filter(s => s.kept);
+  if (!kept.length) { renderText(box, r.answer || "(빈 답)"); }
+  for (const s of kept) {
+    const line = el("span", "line"); renderText(line, s.text);
+    if (/https?:\/\//.test(s.text) || !r.verified) line.append(tag(s.verdict));
+    box.append(line);
+  }
+  if (!r.verified) box.append(el("div", "muted", "근거 검증 에이전트가 응답하지 않아 검증 없이 답했습니다."));
+  const dropped = rows.filter(s => !s.kept);
+  if (dropped.length) {
+    const d = el("details"); d.append(el("summary", null, "근거가 부족해 뺀 문장 " + dropped.length + "개"));
+    const ul = el("ul");
+    for (const s of dropped) { const li = el("li"); li.append(el("span", null, s.text), tag(s.verdict)); if (s.reason) li.append(el("div", null, s.reason)); ul.append(li); }
+    d.append(ul); box.append(d);
+  }
+}
+
 async function onLogin(resp) {
   token = resp.credential; sessionStorage.setItem("idtoken", token); await start();
 }
@@ -106,7 +137,8 @@ $("f").addEventListener("submit", async (ev) => {
   $("log").children[0].after(pending);
   try {
     const r = await api("/api/chat", { question: q });
-    const box = el("div", "msg a"); renderText(box, r.answer || "(빈 답)");
+    const box = el("div", "msg a");
+    renderAnswer(box, r);
     if (r.sources && r.sources.length) {
       const cards = el("div", "cards");
       for (const s of r.sources) {

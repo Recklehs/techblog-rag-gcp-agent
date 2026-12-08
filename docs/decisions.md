@@ -56,7 +56,7 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 **편향 주의**: 기준선의 글은 모두 교차 채점이 끝났지만 RAG Engine 이 새로 가져온 글은 등급이 없어 0점이 된다. 그래서 judged@10 을 같이 내고, 미판정 쌍을 기존 채점 묶음 형식(`eval/out/grading/batch_XX.jsonl`)으로 저장한다. techblog-rag 의 `cross_grade.py` 로 Claude·GPT 교차 채점을 한 뒤 qrels v4.5 로 다시 비교해야 공정한 수치가 된다. 그 전에 나온 수치는 "하한"으로만 쓴다.
 **순서 가정**: RAG Engine 응답 contexts 를 관련도 순으로 보고 그대로 쓴다. run_eval 이 질문마다 score 단조성을 기록하므로 'mixed' 가 많으면 이 가정을 다시 본다.
 
-## D-G07. A2A 는 나중에 (2026-12-08)
+## D-G07. A2A 는 나중에 (2026-12-08, D-G11 로 변경: 근거 검증 에이전트를 A2A 로 붙임)
 
 **결정**: `a2a/` 폴더만 둔다. MVP 범위 밖(선택). ADK 의 `get_fast_api_app(a2a=True)` 로 붙일 수 있는지부터 본다.
 
@@ -108,8 +108,9 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 - **화면**: 정적 HTML+JS 한 장(`agent/static/index.html`)을 에이전트 Cloud Run 이 같이 서빙한다. 로그인 버튼, 질문 입력, 답, 근거 글 카드, 남은 횟수. 빌드 도구·별도 호스팅 없음.
 - **로그인**: Google Identity Services(Sign in with Google) 버튼이 Google ID 토큰을 주고, 서버가 `google.oauth2.id_token.verify_oauth2_token`(서명, 만료, 발급자, aud=OAuth 웹 클라이언트 ID)으로 확인한다. `email_verified` 필수, `ALLOWED_EMAILS` 가 있으면 그 계정만. Firebase 는 쓰지 않는다(의존성·설정 단계가 늘고, 토큰 검증만 필요하므로).
 - **횟수**: Firestore Native (default) DB. `usage/<서울 날짜>_<sub>` 와 `usage/<서울 날짜>_all` 두 문서를 한 트랜잭션에서 읽고 둘 다 한도 안일 때만 올린다. 기본 사용자 20회·전체 300회, Terraform 변수·config 로 조정. 넘으면 429 + `Retry-After`(서울 자정까지). 답이 실패해도 횟수는 쓴 것으로 센다(재시도 남용 방지).
-- **경로**: 앱은 `/`, `/api/me`, `/api/chat`, `/healthz` 만 연다. ADK 기본 API·개발 UI(`/run`, `/list-apps` 등)는 배포 앱에 없다(`ADK_DEV=1` 로컬 전용).
-- **공개**: 에이전트 서비스에 allUsers invoker(`agent_public` 기본 true). 보호는 앱 레벨 인증 + 횟수 + 지출 상한 세 겹. MCP 는 계속 비공개(에이전트 서비스 계정만 호출).
+- **경로**: 화면 서버는 `/`, `/api/me`, `/api/chat`, `/healthz` 만 연다.
+- **공개**: 화면 서버(web)만 allUsers invoker. 보호는 앱 레벨 인증 + 횟수 + 지출 상한 세 겹. 에이전트·MCP·검증기는 비공개(D-G11).
+- (D-G11 에서 변경) 화면 서버는 에이전트와 다른 Cloud Run 서비스(`web/`)로 나눴다.
 - **세션**: 질문 하나마다 새 메모리 세션을 만들고 답한 뒤 지운다(한 번 묻고 답하기). 인스턴스가 2개여도 세션이 어긋나지 않는다.
 
 **버린 대안**
@@ -124,3 +125,35 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 - Google 로그인(GIS) 자체는 OAuth 클라이언트만 있으면 되고 별도 과금 항목이 없다.
 
 **수동 단계**: OAuth 동의 화면, 웹 클라이언트 ID 발급, 승인된 JavaScript 출처(로컬, Cloud Run URL). README "콘솔 수동 단계".
+
+## D-G11. 근거 검증 에이전트를 A2A 로 분리, 서비스 4개 (2026-12-08)
+
+**결정** (사용자 결정: 근거 검증 에이전트 + A2A. 화면 서버와 에이전트 분리)
+- **web**(공개): 화면, Google 로그인 확인, 일일 횟수. 답변 에이전트의 ADK API(`/run`)를 서비스 계정 ID 토큰으로 부른다. 질문마다 새 세션, 끝나면 지운다.
+- **agent**(비공개, 순수 ADK): `root_agent = AnswerPipeline`(LLM 없는 사용자 정의 BaseAgent)
+  1. `drafter`(LlmAgent, Gemini): MCP `search_techblog` 로 검색해 "한 줄 = 주장 하나 + [회사] 제목(url)" 초안. `after_tool_callback` 이 검색 결과(글·발췌)를 state 에 모은다.
+  2. `verifier`(RemoteA2aAgent): 근거 검증 에이전트를 A2A 로 부른다. 세션 기록 대신 `{질문, 문장 목록, 근거 발췌}` JSON 하나만 보낸다(`context_builder`).
+  3. 마무리(코드): 검색 결과에 없는 URL 을 단 문장은 코드가 직접 `link_not_in_results` 로 거른다. 검증기가 `insufficient` 라고 한 문장은 뺀다. 결과(문장별 판정, 출처, 적합도)는 마지막 이벤트의 `state_delta["result"]` 로 나간다.
+  4. 검증기가 실패하거나 15초를 넘기면 검증 없이 답하고 문장마다 `unverified`(화면 "검증 안 됨").
+- **verifier**(비공개): ADK LlmAgent + `output_schema`(문장별 verdict·reason, relevance 0~2)를 `to_a2a()` 로 A2A 서버로 띄운다. 에이전트 카드 `/.well-known/agent-card.json`. 도구 없음, 서비스 계정은 Gemini 호출만. 지시문은 답변 에이전트와 독립("발췌에 적힌 것만 기준, 배경지식으로 보충하지 않음").
+- **mcp**(비공개): 그대로. 발췌 길이를 400 → 1,200자로 늘렸다(검증 재료. 512토큰 청크 대부분).
+- **답변 평가**(`eval/answer_eval.py`): 116문항 중 시드 20261208 로 20개. 운영 화면과 같은 호출(`web.run_agent`)로 답변 에이전트를 부르고, 같은 검증 에이전트의 판정으로 근거 일치율·근거 없는 문장 비율·링크 오류율·적합도·정답 글 인용률·검증 실패 수를 낸다. 예상 비용 출력 후 `--yes`.
+
+**나눈 근거**
+- 생성과 검증의 분리: 답을 쓴 에이전트가 스스로 검증하면 관대해진다. 지시문(나중에는 모델도)을 독립시킨다.
+- 소비자가 둘: 운영 경로(답마다 실시간 검증)와 평가 파이프라인(answer_eval)이 같은 검증기를 쓴다.
+- 권한: 검증기는 RAG·MCP 권한이 없다. 받은 텍스트만 판정한다.
+- web 을 나눈 이유: 에이전트 서비스는 ADK 기본 API 서버 그대로 배포하고(개발 UI 에서 본 것과 같은 동작), 화면·로그인·횟수와 배포 주기·권한을 나눈다.
+
+**ADK A2A 확인** (설치된 google-adk 2.16.0 소스, 2026-12-08)
+- `pip install google-adk[a2a]` 가 `a2a-sdk[http-server]>=0.3.4,<2` 를 설치한다(설치된 버전 1.4.0).
+- 서버: `google.adk.a2a.utils.agent_to_a2a.to_a2a(agent, host, port, protocol, ...)` → Starlette 앱. 카드는 에이전트 이름·설명으로 자동 생성.
+- 클라이언트: `google.adk.agents.remote_a2a_agent.RemoteA2aAgent(name, agent_card=URL, timeout, httpx_client, context_builder)`. 원격 오류는 예외가 아니라 `error_message` 가 있는 이벤트로 온다.
+- 로컬 테스트(`tests/test_a2a_pipeline.py`)가 실제 HTTP A2A 로 파이프라인 ↔ 가짜 검증기를 연결해 본다.
+
+**비용**: 질문 하나에 Gemini 호출 1회(검증)가 늘어난다. 서비스가 4개여도 요청이 없으면 모두 0개로 줄어 상시 비용은 없다.
+
+**확인 못 한 가정**
+- 서비스끼리 주소를 `https://techblog-<이름>-<프로젝트 번호>.<리전>.run.app` 규칙으로 넘긴다(Terraform 순환 참조를 피하려고). 이 주소를 ID 토큰 audience 로 받는지는 배포 뒤 확인한다. 안 되면 2단계 apply 로 실제 `uri` 를 넘긴다.
+- 검증기의 `output_schema` JSON 이 A2A 를 지나 텍스트로 그대로 오는지는 실제 Gemini 로 확인하지 않았다(가짜 검증기로만). `parse_verdict` 는 코드 블록·앞뒤 문장이 섞여도 JSON 을 찾는다.
+- Gemini 단가를 확인하지 못해 answer_eval 예상 비용에서 Gemini 는 0 으로 나온다(config.env `PRICE_GEMINI_*` 를 채워야 한다).

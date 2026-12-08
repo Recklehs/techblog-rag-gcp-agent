@@ -15,9 +15,15 @@ mcp = [
     "mcp==2.3.0",                        # 2.x: FastMCP -> MCPServer 로 이름이 바뀜
     "uvicorn==0.56.0",
 ]
-agent = [
-    "google-adk==2.16.0",
-    "google-auth==2.63.3",               # Google 로그인 ID 토큰 검증(verify_oauth2_token)
+agent = [                                # 답변 에이전트, 근거 검증 에이전트
+    "google-adk[a2a]==2.16.0",           # a2a: to_a2a(), RemoteA2aAgent (D-G11)
+    "google-auth==2.63.3",
+    "uvicorn==0.56.0",
+]
+web = [                                  # 화면 + 로그인 + 횟수 (D-G10)
+    "fastapi==0.165.2",
+    "httpx==0.29.0",
+    "google-auth[requests]==2.63.3",     # Google 로그인 ID 토큰 검증(verify_oauth2_token), 서비스 ID 토큰
     "google-cloud-firestore==2.34.2",    # 사용자별·전체 일일 횟수
     "uvicorn==0.56.0",
 ]
@@ -29,6 +35,7 @@ eval = [
 dev = [
     { include-group = "mcp" },
     { include-group = "agent" },
+    { include-group = "web" },
     { include-group = "eval" },
     "httpx==0.29.0",
     "pytest==9.2.0",
