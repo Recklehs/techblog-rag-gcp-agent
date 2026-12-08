@@ -97,8 +97,8 @@ class FirestoreQuota:
 
 
 def from_env():
-    user_limit = int(os.environ.get("USER_DAILY_LIMIT", "20"))
-    all_limit = int(os.environ.get("GLOBAL_DAILY_LIMIT", "300"))
+    user_limit = int(os.environ.get("USER_DAILY_LIMIT", "10"))
+    all_limit = int(os.environ.get("GLOBAL_DAILY_LIMIT", "60"))
     if os.environ.get("QUOTA_BACKEND", "firestore") == "memory":
         return MemoryQuota(user_limit, all_limit)
     return FirestoreQuota(user_limit, all_limit)

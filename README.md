@@ -6,7 +6,7 @@
 브라우저 (채팅 화면, Google 로그인 버튼 → Google ID 토큰)
    │ HTTPS + Bearer 토큰
    ▼
-① Cloud Run techblog-web (공개, allUsers)          화면 + 로그인 확인 + 일일 횟수(사용자 20 / 전체 300 ─▶ Firestore)
+① Cloud Run techblog-web (공개, allUsers)          화면 + 로그인 확인 + 일일 횟수(사용자 10 / 전체 60 ─▶ Firestore)
    │ ADK API /run (서비스 계정 ID 토큰)
    ▼
 ② Cloud Run techblog-agent (비공개)                답변 에이전트 = ADK AnswerPipeline
@@ -96,8 +96,8 @@ Terraform 으로 만들 수 없는 부분이다. 프로젝트 `techblog-rag-agen
 - 지출 상한(`make caps`): aiplatform ₩10,000, Cloud Run ₩3,000. 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
 - 전체 알림 예산 ₩13,000(Terraform): 알림만, 멈추지 않는다.
 - 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가는 2026-12-08 가격 페이지 기준(config.env `PRICE_*`).
-- 화면 서버(web)만 공개 주소고, Google 로그인이 있어야 질문할 수 있고, 사용자당 하루 20회·전체 하루 300회(서울 자정 초기화)로 막는다. 그 위에 지출 상한이 있다.
-- Firestore: 질문 1회 = 읽기 2·쓰기 2 (+ 화면 열 때 읽기 1). 무료 사용량 하루 읽기 5만·쓰기 2만, 저장 1GiB (프로젝트당 무료 DB 1개). 전체 300회면 무료 안이다.
+- 화면 서버(web)만 공개 주소고, Google 로그인이 있어야 질문할 수 있고, 사용자당 하루 10회·전체 하루 60회(서울 자정 초기화)로 막는다. 그 위에 지출 상한이 있다.
+- Firestore: 질문 1회 = 읽기 2·쓰기 2 (+ 화면 열 때 읽기 1). 무료 사용량 하루 읽기 5만·쓰기 2만, 저장 1GiB (프로젝트당 무료 DB 1개). 전체 60회면 무료 안이다.
 
 ## 정리
 

@@ -70,12 +70,13 @@ variable "oauth_client_id" {
 
 variable "user_daily_limit" {
   type    = number
-  default = 20
+  default = 10
 }
 
 variable "global_daily_limit" {
-  type    = number
-  default = 300
+  type        = number
+  default     = 60
+  description = "질문 1회 약 ₩14(보통)~₩24(많을 때) 기준 하루 최대 약 ₩870~₩1,420 (D-G11)"
 }
 
 variable "allowed_emails" {

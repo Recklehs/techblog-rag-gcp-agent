@@ -107,7 +107,7 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 **결정** (사용자 결정: 화면을 만들고, 로그인 사용자별 횟수 제한으로 접근 제어)
 - **화면**: 정적 HTML+JS 한 장(`agent/static/index.html`)을 에이전트 Cloud Run 이 같이 서빙한다. 로그인 버튼, 질문 입력, 답, 근거 글 카드, 남은 횟수. 빌드 도구·별도 호스팅 없음.
 - **로그인**: Google Identity Services(Sign in with Google) 버튼이 Google ID 토큰을 주고, 서버가 `google.oauth2.id_token.verify_oauth2_token`(서명, 만료, 발급자, aud=OAuth 웹 클라이언트 ID)으로 확인한다. `email_verified` 필수, `ALLOWED_EMAILS` 가 있으면 그 계정만. Firebase 는 쓰지 않는다(의존성·설정 단계가 늘고, 토큰 검증만 필요하므로).
-- **횟수**: Firestore Native (default) DB. `usage/<서울 날짜>_<sub>` 와 `usage/<서울 날짜>_all` 두 문서를 한 트랜잭션에서 읽고 둘 다 한도 안일 때만 올린다. 기본 사용자 20회·전체 300회, Terraform 변수·config 로 조정. 넘으면 429 + `Retry-After`(서울 자정까지). 답이 실패해도 횟수는 쓴 것으로 센다(재시도 남용 방지).
+- **횟수**: Firestore Native (default) DB. `usage/<서울 날짜>_<sub>` 와 `usage/<서울 날짜>_all` 두 문서를 한 트랜잭션에서 읽고 둘 다 한도 안일 때만 올린다. 기본 사용자 10회·전체 60회, Terraform 변수·config 로 조정. 넘으면 429 + `Retry-After`(서울 자정까지). 답이 실패해도 횟수는 쓴 것으로 센다(재시도 남용 방지).
 - **경로**: 화면 서버는 `/`, `/api/me`, `/api/chat`, `/healthz` 만 연다.
 - **공개**: 화면 서버(web)만 allUsers invoker. 보호는 앱 레벨 인증 + 횟수 + 지출 상한 세 겹. 에이전트·MCP·검증기는 비공개(D-G11).
 - (D-G11 에서 변경) 화면 서버는 에이전트와 다른 Cloud Run 서비스(`web/`)로 나눴다.
@@ -120,7 +120,7 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 
 **비용** (Firestore 무료 사용량, https://firebase.google.com/docs/firestore/quotas, 2026-12-08 확인)
 - 하루 읽기 50,000, 쓰기 20,000, 삭제 20,000, 저장 1GiB, 나가는 전송 월 10GiB. 무료 DB 는 프로젝트당 하나("exactly one free database per project").
-- 질문 1회 = 읽기 2·쓰기 2. 하루 300회면 읽기·쓰기 각각 600 + 화면 열기 읽기 → 무료 안.
+- 질문 1회 = 읽기 2·쓰기 2. 하루 60회면 읽기·쓰기 각각 120 + 화면 열기 읽기 → 무료 안.
 - 무료를 넘었을 때 단가는 가격 페이지를 읽지 못해 확인하지 못했다.
 - Google 로그인(GIS) 자체는 OAuth 클라이언트만 있으면 되고 별도 과금 항목이 없다.
 
@@ -151,9 +151,12 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 - 클라이언트: `google.adk.agents.remote_a2a_agent.RemoteA2aAgent(name, agent_card=URL, timeout, httpx_client, context_builder)`. 원격 오류는 예외가 아니라 `error_message` 가 있는 이벤트로 온다.
 - 로컬 테스트(`tests/test_a2a_pipeline.py`)가 실제 HTTP A2A 로 파이프라인 ↔ 가짜 검증기를 연결해 본다.
 
-**비용**: 질문 하나에 Gemini 호출 1회(검증)가 늘어난다. 서비스가 4개여도 요청이 없으면 모두 0개로 줄어 상시 비용은 없다.
+**비용** (Gemini 3.8 Flash global, 2026-12-31 까지 입력 $0.75 / 출력 $3.75 per 1M 토큰, 2027-01-01 부터 두 배. https://cloud.google.com/vertex-ai/generative-ai/pricing , 2026-12-08 확인)
+- 질문 1회: 보통(검색 1번) 입력 약 9,600·출력 650 토큰 → 약 $0.0100(약 ₩14.5). 많을 때(검색 2번) 입력 17,300·출력 700 → 약 $0.0163(약 ₩24). 토큰은 실제 지시문·도구 응답 길이를 2자 = 1토큰으로 어림(`ingest/cost.py`, `uv run python -m ingest.cost`).
+- 한도를 사용자당 10회·전체 60회로 낮췄다: 하루 최대 약 ₩870~₩1,420. 매일 다 써도 aiplatform 지출 상한(₩10,000)까지 약 7~11일. 2027년 단가면 약 절반.
+- 서비스가 4개여도 요청이 없으면 모두 0개로 줄어 상시 비용은 없다.
 
 **확인 못 한 가정**
 - 서비스끼리 주소를 `https://techblog-<이름>-<프로젝트 번호>.<리전>.run.app` 규칙으로 넘긴다(Terraform 순환 참조를 피하려고). 이 주소를 ID 토큰 audience 로 받는지는 배포 뒤 확인한다. 안 되면 2단계 apply 로 실제 `uri` 를 넘긴다.
 - 검증기의 `output_schema` JSON 이 A2A 를 지나 텍스트로 그대로 오는지는 실제 Gemini 로 확인하지 않았다(가짜 검증기로만). `parse_verdict` 는 코드 블록·앞뒤 문장이 섞여도 JSON 을 찾는다.
-- Gemini 단가를 확인하지 못해 answer_eval 예상 비용에서 Gemini 는 0 으로 나온다(config.env `PRICE_GEMINI_*` 를 채워야 한다).
+- 토큰 수는 어림값이다. 배포 뒤 Cloud Logging/ADK 이벤트의 usage_metadata 로 실제 값을 확인한다.
