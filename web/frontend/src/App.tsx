@@ -308,9 +308,9 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-20">
-        {/* 넓은 화면: 왼쪽에 소개·질문 입력(스크롤해도 고정), 오른쪽에 답변. 좁은 화면: 위에서 아래로 한 줄 */}
-        <div className="grid gap-x-12 gap-y-10 pt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:pt-16">
-          <div className="lg:sticky lg:top-24 lg:self-start">
+        {/* 넓은 화면: 왼쪽에 답변(예시·내 질문), 오른쪽에 소개·질문 입력(스크롤해도 고정). 좁은 화면: 위에서 아래로 한 줄 */}
+        <div className="grid gap-x-12 gap-y-10 pt-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pt-16">
+          <div className="lg:sticky lg:top-24 lg:order-2 lg:self-start">
             <section>
               <Badge variant="outline" className="mb-5 text-muted-foreground">기업 기술 블로그 9,384편 · 한국어·영어</Badge>
               <h1 className="text-balance text-3xl font-bold leading-tight tracking-tight sm:text-4xl sm:leading-[1.2] xl:text-[2.75rem]">
