@@ -12,6 +12,7 @@ from pathlib import Path
 
 CHUNK_K = 50          # 1단계 청크 수 (기준선 리랭커 깊이 50 과 맞춤)
 EXCERPT_CHARS = 1500   # 답변 에이전트 근거 + 검증 에이전트 판정 재료 (D-G11). 512토큰 청크 끝부분 잘림 방지
+EXCERPT_CHUNKS = int(os.environ.get("EXCERPT_CHUNKS", "3"))   # 글마다 발췌로 넘기는 청크 수. 사례의 상황·한 일·결과를 쓸 재료 (1 이면 예전 동작)
 META_PATH = Path(os.environ.get("POSTS_META", Path(__file__).with_name("posts_meta.json")))
 _PID = re.compile(r"/([0-9a-f]{16})\.txt$")
 
@@ -22,17 +23,20 @@ def post_id_from_uri(uri: str) -> str | None:
     return m.group(1) if m else None
 
 
-def group_by_post(contexts, k: int) -> list[dict]:
-    """contexts: [{source_uri, text, score}] (관련도 순). 글마다 첫 청크만, 상위 k 글."""
-    out, seen = [], set()
+def group_by_post(contexts, k: int, chunks_per_post: int = 1) -> list[dict]:
+    """contexts: [{source_uri, text, score}] (관련도 순). 상위 k 글. chunk = 글의 첫(가장 관련 높은) 청크,
+    chunks = 같은 글의 청크를 관련도 순으로 최대 chunks_per_post 개(추가 검색 없이 받은 contexts 안에서만)."""
+    out, by_pid = [], {}
     for c in contexts:
         pid = post_id_from_uri(c["source_uri"])
-        if pid is None or pid in seen:
+        if pid is None:
             continue
-        seen.add(pid)
-        out.append({"post_id": pid, "chunk": c["text"], "score": c.get("score")})
-        if len(out) == k:
-            break
+        if pid in by_pid:
+            if len(by_pid[pid]["chunks"]) < chunks_per_post:
+                by_pid[pid]["chunks"].append(c["text"])
+        elif len(out) < k:
+            by_pid[pid] = {"post_id": pid, "chunk": c["text"], "chunks": [c["text"]], "score": c.get("score")}
+            out.append(by_pid[pid])
     return out
 
 
@@ -81,14 +85,14 @@ def _init_once(agentplatform):
 
 
 def search_posts(query: str, top_k: int = 5, rerank: bool | None = None, chunk_k: int = CHUNK_K) -> list[dict]:
-    """질문 -> 상위 top_k 글 [{post_id, company, title, url, lang, excerpt}]"""
+    """질문 -> 상위 top_k 글 [{post_id, company, title, url, lang, excerpt}]. excerpt 는 청크 최대 EXCERPT_CHUNKS 개를 " [...] " 로 이은 것."""
     if rerank is None:
         rerank = os.environ.get("RERANK", "0") == "1"
     meta = posts_meta()
     out = []
-    for p in group_by_post(retrieve_contexts(query, chunk_k=chunk_k, rerank=rerank), k=top_k):
+    for p in group_by_post(retrieve_contexts(query, chunk_k=chunk_k, rerank=rerank), k=top_k, chunks_per_post=EXCERPT_CHUNKS):
         m = meta.get(p["post_id"], {})
         out.append({"post_id": p["post_id"], "company": m.get("company", ""), "title": m.get("title", ""),
                     "url": m.get("url", ""), "lang": m.get("lang", ""),
-                    "excerpt": " ".join(p["chunk"].split())[:EXCERPT_CHARS]})
+                    "excerpt": " [...] ".join(" ".join(c.split())[:EXCERPT_CHARS] for c in p["chunks"])})
     return out

@@ -61,7 +61,6 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
 }
 
 const ext = { target: "_blank", rel: "noopener noreferrer" }
-const hasUrl = (s: string) => /https?:\/\//.test(s)
 
 // 남은 텍스트 안의 http(s) 주소만 링크로 바꾼다
 function autolink(text: string, key: string): ReactNode[] {
@@ -99,6 +98,32 @@ function SentenceText({ text, sources }: { text: string; sources: Source[] }) {
   return <>{out}</>
 }
 
+const CITE = /\[([^[\]]+)\]\s*([^[\]]*?)\((https?:\/\/[^\s)]+)\)/g
+const LABEL = /^(상황|한 일|결과)\s*[:：]\s*/
+
+type Row = { label: string; text: string; s: Sentence }
+type Case = { url: string; company: string; title: string; lang?: string; rows: Row[] }
+
+// 문장을 인용한 글(URL)별로 묶는다. 답변 에이전트 형식: "- 상황: … [회사] 제목(url)". 링크 없는 문장(요약)은 lead 로.
+function groupCases(kept: Sentence[], sources: Source[]): { lead: Sentence[]; cases: Case[] } {
+  const lead: Sentence[] = [], cases: Case[] = []
+  for (const s of kept) {
+    const cites = [...s.text.matchAll(CITE)]
+    const c = cites[cites.length - 1]
+    if (!c) { lead.push(s); continue }
+    const body = s.text.replace(CITE, "").replace(/^\s*[-•]\s+/, "").trim()
+    const label = body.match(LABEL)?.[1] ?? ""
+    let k = cases.find(x => x.url === c[3])
+    if (!k) {
+      const src = sources.find(x => x.url === c[3])
+      k = { url: c[3], company: src?.company || c[1], title: src?.title || c[2].trim() || c[3], lang: src?.lang, rows: [] }
+      cases.push(k)
+    }
+    k.rows.push({ label, text: body.replace(LABEL, ""), s })
+  }
+  return { lead, cases }
+}
+
 function host(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, "") } catch { return url }
 }
@@ -108,6 +133,7 @@ function AnswerCard({ question, result, sample }: { question: string; result: Re
   const sources = result.sources ?? []
   const kept = rows.filter(s => s.kept)
   const dropped = rows.filter(s => !s.kept)
+  const { lead, cases } = groupCases(kept, sources)
   return (
     <Card className="gap-0 overflow-hidden py-0">
       <div className="flex items-start gap-3 border-b bg-muted/50 px-4 py-3.5 sm:px-6">
@@ -128,14 +154,45 @@ function AnswerCard({ question, result, sample }: { question: string; result: Re
         {kept.length === 0 ? (
           <p className="whitespace-pre-wrap leading-relaxed">{autolink(result.answer || "(빈 답)", "a")}</p>
         ) : (
-          <ul className="divide-y">
-            {kept.map((s, i) => (
-              <li key={i} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                <p className="min-w-0 leading-relaxed"><SentenceText text={s.text} sources={sources} /></p>
-                {(hasUrl(s.text) || !result.verified) && <span className="shrink-0 sm:mt-0.5"><VerdictBadge verdict={s.verdict} /></span>}
-              </li>
+          <>
+            {lead.map((s, i) => (
+              <div key={i} className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                <p className="min-w-0 text-[1.02rem] font-medium leading-relaxed"><SentenceText text={s.text} sources={sources} /></p>
+                {!result.verified && <span className="shrink-0 sm:mt-0.5"><VerdictBadge verdict={s.verdict} /></span>}
+              </div>
             ))}
-          </ul>
+            <ol className="space-y-3">
+              {cases.map((c, i) => (
+                <li key={c.url} className="overflow-hidden rounded-lg border">
+                  <div className="flex items-start gap-3 border-b bg-muted/40 px-3.5 py-3">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold tabular-nums text-primary-foreground">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold leading-snug">{c.title}</div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="truncate">{[c.company, host(c.url)].filter(Boolean).join(" · ")}</span>
+                        {c.lang && <span className="shrink-0 rounded border px-1 uppercase">{c.lang}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <dl className="divide-y px-3.5">
+                    {c.rows.map((r, j) => (
+                      <div key={j} className={cn("grid gap-x-3 gap-y-1.5 py-3", r.label
+                        ? "grid-cols-[3.25rem_minmax(0,1fr)] sm:grid-cols-[3.25rem_minmax(0,1fr)_auto]"
+                        : "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]")}>
+                        {r.label && <dt className="pt-0.5 text-xs font-semibold text-muted-foreground">{r.label}</dt>}
+                        <dd className="leading-relaxed">{autolink(r.text, "r" + j)}</dd>
+                        <dd className={cn("sm:pt-0.5", r.label && "col-start-2 sm:col-start-3")}><VerdictBadge verdict={r.s.verdict} /></dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <a href={c.url} {...ext}
+                    className="flex items-center justify-between gap-2 border-t px-3.5 py-2.5 text-sm font-medium no-underline outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                    원문에서 더 보기<ExternalLink className="size-3.5 text-muted-foreground" />
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
 
         {dropped.length > 0 && (
@@ -161,27 +218,6 @@ function AnswerCard({ question, result, sample }: { question: string; result: Re
         )}
       </div>
 
-      {sources.length > 0 && (
-        <div className="border-t px-4 py-4 sm:px-6">
-          <div className="mb-2.5 text-xs font-semibold text-muted-foreground">출처 {sources.length}건</div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {sources.map((s, i) => (
-              <a key={s.url} href={s.url} {...ext}
-                className="group flex gap-3 rounded-lg border p-3 no-underline transition-colors hover:border-ring/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-xs font-semibold tabular-nums text-muted-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-sm font-medium leading-snug">{s.title || s.url}</span>
-                  <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="truncate">{[s.company, host(s.url)].filter(Boolean).join(" · ")}</span>
-                    {s.lang && <span className="shrink-0 rounded border px-1 uppercase">{s.lang}</span>}
-                  </span>
-                </span>
-                <ExternalLink className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
     </Card>
   )
 }

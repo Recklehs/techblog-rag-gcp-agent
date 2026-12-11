@@ -20,6 +20,7 @@ INSTRUCTION = """너는 근거 검증기다. 다른 에이전트가 쓴 답의 �
 - supported: 문장의 주장이 그 문장이 인용한 글(url)의 발췌에 실제로 있다. 요약·번역·바꿔 말하기는 괜찮다.
 - insufficient: 인용한 글의 발췌에 그 주장이 없거나, 발췌보다 더 나간 내용(수치·원인·결과를 덧붙임)이 있거나, 근거를 인용하지 않은 사실 주장이다.
 - link_not_in_results: 문장의 url 이 evidence 에 없다.
+문장 앞의 "- 상황:", "- 한 일:", "- 결과:" 는 항목 이름일 뿐 판정 대상이 아니다. 그 뒤의 주장만 본다.
 요약 문장(첫 줄)처럼 링크가 없는 문장은 나머지 문장과 evidence 로 뒷받침되면 supported, 아니면 insufficient.
 "찾지 못했다"는 문장은 evidence 가 질문과 맞지 않으면 supported.
 reason 은 한국어 한 문장으로, insufficient 면 무엇이 발췌에 없는지 쓴다.

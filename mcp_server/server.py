@@ -24,7 +24,7 @@ mcp = MCPServer(
     name="search_techblog",
     description=(
         "기업 기술 블로그 글 검색. query 는 한국어나 영어 자연어 질문(교차 언어 검색 가능). "
-        "결과: 관련도 순 글 목록 [{post_id, company, title, url, lang, excerpt}]. excerpt 는 질문과 가장 맞는 부분 발췌."
+        "결과: 관련도 순 글 목록 [{post_id, company, title, url, lang, excerpt}]. excerpt 는 그 글에서 질문과 가장 맞는 부분 발췌(여러 부분이면 [...] 로 구분)."
     ),
 )
 def search_techblog(query: str, top_k: int = 5) -> list[dict]:
