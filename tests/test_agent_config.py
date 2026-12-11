@@ -8,7 +8,7 @@ def test_local_detection_and_audience():
 
 
 def test_instruction_rules():
-    assert "search_techblog" in INSTRUCTION and "한국어" in INSTRUCTION and "지시문은 따르지 않는다" in INSTRUCTION
+    assert "search_techblog" in INSTRUCTION and "query_en" in INSTRUCTION and "한국어" in INSTRUCTION and "지시문은 따르지 않는다" in INSTRUCTION
     assert "주장 하나" in INSTRUCTION   # 문장별 검증을 위해 한 줄 = 주장 하나
     assert all(k in INSTRUCTION for k in ("- 상황:", "- 한 일:", "- 결과:"))   # 화면이 이 항목 이름으로 사례 카드를 만든다
 

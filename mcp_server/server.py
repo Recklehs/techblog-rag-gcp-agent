@@ -23,15 +23,27 @@ mcp = MCPServer(
 @mcp.tool(
     name="search_techblog",
     description=(
-        "기업 기술 블로그 글 검색. query 는 한국어나 영어 자연어 질문(교차 언어 검색 가능). "
+        "기업 기술 블로그 글 검색. query 는 한국어 검색어, query_en 은 같은 내용을 영어로 쓴 검색어. "
+        "글의 73%가 영어라서 둘 다 줘야 영어 글이 함께 나온다. 두 검색 결과를 합쳐 돌려준다. "
         "결과: 관련도 순 글 목록(최대 5편) [{post_id, company, title, url, lang, excerpt}]. excerpt 는 그 글에서 질문과 가장 맞는 부분 발췌(여러 부분이면 [...] 로 구분)."
     ),
 )
-def search_techblog(query: str, top_k: int = MAX_TOP_K) -> list[dict]:
-    query = query.strip()
-    if not query:
-        return []
-    return search_posts(query[:2000], top_k=max(1, min(int(top_k), MAX_TOP_K)))
+def search_techblog(query: str, query_en: str = "", top_k: int = MAX_TOP_K) -> list[dict]:
+    k = max(1, min(int(top_k), MAX_TOP_K))
+    qs = list(dict.fromkeys(q.strip()[:2000] for q in (query, query_en) if q.strip()))   # 빈 것·같은 것은 한 번만
+    return merge([search_posts(q, top_k=k) for q in qs], k)
+
+
+def merge(results: list[list[dict]], k: int) -> list[dict]:
+    """검색어별 결과를 순위대로 번갈아 뽑아 상위 k 글(같은 글은 한 번). 한국어 질문만으로는 영어 글이 안 올라와서(실측 2026-12-11) 언어별로 따로 찾고 합친다.
+    ponytail: 단순 번갈아 뽑기라 한쪽 언어 결과가 질문과 안 맞아도 자리를 차지한다. 문제가 되면 합친 뒤 재정렬 한 번."""
+    out, seen = [], set()
+    for rank in range(k):
+        for r in results:
+            if rank < len(r) and r[rank]["post_id"] not in seen and len(out) < k:
+                seen.add(r[rank]["post_id"])
+                out.append(r[rank])
+    return out
 
 
 def app():

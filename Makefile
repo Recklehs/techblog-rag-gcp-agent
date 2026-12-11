@@ -88,8 +88,8 @@ answer-eval: check-env ## 10) 답변 품질 20문항 (배포된 agent, 초안 vs
 	ID_TOKEN=$$(gcloud auth print-identity-token) uv run python -m eval.answer_eval $(YES)
 
 ## ---- 로컬에서 클라우드 리소스로 붙여 보기 [클라우드] ----
-local-mcp: check-env  ## MCP 서버 (http://127.0.0.1:8080/mcp)
-	uv run python -m mcp_server.server
+local-mcp: check-env  ## MCP 서버 (http://127.0.0.1:8080/mcp). 재정렬은 배포와 같이 MCP_RERANK 를 따른다
+	RERANK=$(if $(filter true,$(MCP_RERANK)),1,0) uv run python -m mcp_server.server
 VERTEX_ENV = GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_PROJECT=$(PROJECT_ID) GOOGLE_CLOUD_LOCATION=global
 local-verifier: check-env ## 근거 검증 에이전트 A2A 서버 (http://127.0.0.1:8090, 카드 /.well-known/agent-card.json)
 	cd verifier && $(VERTEX_ENV) uv run python main.py
