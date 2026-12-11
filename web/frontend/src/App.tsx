@@ -289,7 +289,7 @@ export default function App() {
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <a href="/" className="flex items-center gap-2 font-semibold tracking-tight no-underline">
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground"><BookOpenText className="size-4" /></span>
             <span>기술 블로그 사례 검색</span>
@@ -307,18 +307,21 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pb-20">
-        <section className="pt-12 pb-8 text-center sm:pt-20">
-          <Badge variant="outline" className="mb-5 text-muted-foreground">기업 기술 블로그 9,384편 · 한국어·영어</Badge>
-          <h1 className="text-balance text-3xl font-bold leading-tight tracking-tight sm:text-5xl sm:leading-[1.15]">
-            같은 문제를 먼저 겪은 팀은<br className="hidden sm:block" /> 어떻게 풀었을까요
-          </h1>
-          <p className="mx-auto mt-4 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-            겪고 있는 문제를 적으면 기술 블로그에서 비슷한 사례를 찾아 출처와 함께 답합니다. 답의 문장마다 근거를 따로 검증합니다.
-          </p>
-        </section>
+      <main className="mx-auto max-w-6xl px-4 pb-20">
+        {/* 넓은 화면: 왼쪽에 소개·질문 입력(스크롤해도 고정), 오른쪽에 답변. 좁은 화면: 위에서 아래로 한 줄 */}
+        <div className="grid gap-x-12 gap-y-10 pt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:pt-16">
+          <div className="lg:sticky lg:top-24 lg:self-start">
+            <section>
+              <Badge variant="outline" className="mb-5 text-muted-foreground">기업 기술 블로그 9,384편 · 한국어·영어</Badge>
+              <h1 className="text-balance text-3xl font-bold leading-tight tracking-tight sm:text-4xl sm:leading-[1.2] xl:text-[2.75rem]">
+                같은 문제를 먼저 겪은 팀은 어떻게 풀었을까요
+              </h1>
+              <p className="mt-4 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+                겪고 있는 문제를 적으면 기술 블로그에서 비슷한 사례를 찾아 출처와 함께 답합니다. 답의 문장마다 근거를 따로 검증합니다.
+              </p>
+            </section>
 
-        <section id="ask" className="scroll-mt-20">
+            <section id="ask" className="mt-8 scroll-mt-24">
           <Card className="gap-0 py-0 shadow-md focus-within:border-ring/60">
             <Textarea
               value={question} maxLength={MAX_QUESTION} disabled={!signedIn || out} rows={3}
@@ -347,10 +350,13 @@ export default function App() {
           {notice && (
             <Alert variant="destructive" className="mt-3"><CircleAlert /><AlertDescription>{notice}</AlertDescription></Alert>
           )}
-        </section>
+            </section>
+          </div>
 
-        {turns.length > 0 && (
-          <section className="mt-8 space-y-4" aria-live="polite">
+          <div className="min-w-0 space-y-10">
+            {turns.length > 0 && (
+              <section className="space-y-4" aria-live="polite">
+                <h2 className="text-lg font-semibold tracking-tight">내 질문</h2>
             {turns.map(t => t.result ? <AnswerCard key={t.id} question={t.question} result={t.result} />
               : t.error ? (
                 <Alert key={t.id} variant="destructive">
@@ -359,13 +365,13 @@ export default function App() {
                   <AlertDescription>{t.error}</AlertDescription>
                 </Alert>
               ) : <PendingCard key={t.id} question={t.question} />)}
-          </section>
-        )}
+              </section>
+            )}
 
-        {sample && (
-          <section id="preview" className="mt-14 scroll-mt-20">
+            {sample && (
+              <section id="preview" className="scroll-mt-24">
             <div className="mb-4">
-              <h2 className="text-lg font-semibold tracking-tight">이런 답을 받습니다</h2>
+              <h2 className="text-lg font-semibold tracking-tight">{turns.length > 0 ? "예시 답변" : "이런 답을 받습니다"}</h2>
               <p className="mt-1 text-sm text-muted-foreground">실제로 서비스가 낸 답변입니다. 로그인 없이 볼 수 있고 횟수도 차감되지 않습니다.</p>
             </div>
             <div className="mb-3 flex flex-col gap-2 sm:flex-row" role="tablist" aria-label="예시 질문">
@@ -380,10 +386,12 @@ export default function App() {
               ))}
             </div>
             <AnswerCard key={sampleIdx} question={sample.question} result={sample} sample />
-          </section>
-        )}
+              </section>
+            )}
+          </div>
+        </div>
 
-        <section className="mt-14">
+        <section className="mt-16">
           <h2 className="text-lg font-semibold tracking-tight">답이 만들어지는 과정</h2>
           <ol className="mt-4 grid gap-3 sm:grid-cols-3">
             {STEPS.map(({ Icon, title, body }, i) => (
@@ -412,7 +420,7 @@ export default function App() {
       </main>
 
       <footer className="border-t">
-        <div className="mx-auto flex max-w-3xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:justify-between">
+        <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:justify-between">
           <span>질문은 사용자당 하루 10회, 서비스 전체 하루 60회까지 받습니다. 서울 기준 자정에 초기화됩니다.</span>
           <a href="/assets/licenses.txt" className="shrink-0 underline underline-offset-2">UI: ObsidianUI (MIT)</a>
         </div>
