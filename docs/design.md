@@ -27,7 +27,7 @@
 | 서비스 | 하는 일 | 기술 |
 |---|---|---|
 | web | 채팅 화면, 비로그인 샘플 미리보기(`/api/samples`), Google ID 토큰 검증, 일일 횟수(5xx 시 복구), agent 호출·warm-up | FastAPI, 화면은 Vite + React + Tailwind(ObsidianUI 컴포넌트, 이미지 빌드 때 정적 파일로), google-auth, Firestore |
-| agent | 검색(최대 2회 코드 상한) → 초안 → A2A 검증(병렬 warm-up, 45초 제한) → 문장 정리 | ADK 2.16 (LlmAgent, McpToolset, RemoteA2aAgent, 사용자 정의 BaseAgent), ADK API 서버 |
+| agent | 검색(질문당 1회 코드 상한) → 초안 → A2A 검증(병렬 warm-up, 45초 제한) → 문장 정리 | ADK 2.16 (LlmAgent, McpToolset, RemoteA2aAgent, 사용자 정의 BaseAgent), ADK API 서버 |
 | verifier | 문장마다 supported / insufficient / link_not_in_results + 이유, 근거 적합도 0~2 | ADK LlmAgent + output_schema, `to_a2a()`, 에이전트 카드 |
 | mcp | 질문 → RAG 상위 50청크 → 랭킹 API 재정렬 → 글 단위 상위 k개(회사·제목·URL·발췌 1,500자) | 공식 MCP SDK 2.3 (stateless streamable HTTP) |
 | RAG Engine | 청킹 1024토큰·겹침 64토큰(실측 36,728청크), 임베딩 text-multilingual-embedding-002, 10개 배치 적재·저장·검색 | Serverless 모드, RAG 관리 Vector Search 2.0(인덱스 없음, KNN) |
@@ -65,7 +65,7 @@
 | 1회성: 검색 평가 116문항 × 2 | 약 ₩284 |
 | 1회성: 답변 평가 20문항 | 약 ₩289 |
 
-비용 방어: 비로그인 샘플 미리보기(과금 0원) → 질문당 검색 2회 하드 캡 → 사용자별 10회·전체 60회(5xx 시 자동 복구) → 지출 상한(Vertex AI ₩9,000, Cloud Run ₩1,500, \$10 크레딧 내 \$2+ 안전 버퍼) → 예산 알림 ₩12,000(실제·예측 50/90/100%). 비용 큰 단계는 예상 비용을 먼저 보여 주고 `--yes` 가 있어야 실행한다.
+비용 방어: 비로그인 샘플 미리보기(과금 0원) → 질문당 검색 1회 하드 캡 → 사용자별 10회·전체 60회(5xx 시 자동 복구) → 지출 상한(Vertex AI ₩9,000, Cloud Run ₩1,500, \$10 크레딧 내 \$2+ 안전 버퍼) → 예산 알림 ₩12,000(실제·예측 50/90/100%). 비용 큰 단계는 예상 비용을 먼저 보여 주고 `--yes` 가 있어야 실행한다.
 
 ## 6. 평가
 

@@ -13,7 +13,7 @@
    │ ADK API /run (서비스 계정 ID 토큰)
    ▼
 ② Cloud Run techblog-agent (비공개)                답변 에이전트 = ADK AnswerPipeline
-   ├ drafter (LlmAgent, Gemini 3.8 Flash, 검색 최대 2회 하드 캡)
+   ├ drafter (LlmAgent, Gemini 3.8 Flash, 검색 질문당 1회 하드 캡)
    │    └─ MCP (streamable HTTP, ID 토큰) ──▶ ③ Cloud Run techblog-mcp (비공개)
    │                                             search_techblog ─▶ Vertex AI RAG Engine (Serverless)
    │                                               ├ text-multilingual-embedding-002, 1024토큰/겹침 64 (36,728청크)
@@ -95,7 +95,7 @@ Terraform 으로 만들 수 없는 부분이다. 프로젝트 `techblog-rag-agen
 
 - **Vector Search 2.0 인덱스를 만들지 말 것.** 인덱스는 질의가 없어도 존재하는 동안 계속 과금된다. 이 코드는 인덱스를 만들지 않고, `make cleanup` 이 혹시 생긴 인덱스를 찾아 보여 준다.
 - RAG Engine Serverless: 관리 무료. 벡터 저장(Vector Search 2.0), 임베딩(import 때 약 10만 청크 1회 + 질문마다), 랭킹 API 는 쓴 만큼. **예전에 Spanner 모드를 켠 적이 있으면 그쪽은 따로 과금**될 수 있다.
-- Gemini: 질문마다 2~4회 호출(초안 1~3 + 검증 1). Cloud Run 4개 모두 최소 인스턴스 0 (요청 없으면 0원), 최대 2.
+- Gemini: 질문마다 3회 호출(초안 2 + 검증 1). Cloud Run 4개 모두 최소 인스턴스 0 (요청 없으면 0원), 최대 2.
 - 크레딧은 월 약 ₩13,436 뿐이고 넘으면 카드로 청구된다(유료 계정).
 - 지출 상한(`make caps`, 조정은 `make caps-update`): aiplatform ₩9,000, Cloud Run ₩1,500 ($10 크레딧 내 $2+ 버퍼). 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
 - 전체 알림 예산 ₩12,000(Terraform): 알림만, 멈추지 않는다.

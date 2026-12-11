@@ -50,7 +50,6 @@ def test_search_loop_hard_cap():
     import types
     ctx = types.SimpleNamespace(state={})
     assert limit_searches(None, {"query": "q1"}, ctx) is None
-    assert limit_searches(None, {"query": "q2"}, ctx) is None
-    blocked = limit_searches(None, {"query": "q3"}, ctx)
+    blocked = limit_searches(None, {"query": "q2"}, ctx)   # 질문당 검색 1회 (MAX_SEARCH_CALLS 기본값)
     assert isinstance(blocked, dict) and "상한" in blocked["error"]
     assert VERIFY_TIMEOUT >= 25.0

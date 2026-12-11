@@ -36,13 +36,13 @@ MODEL = os.environ.get("AGENT_MODEL", "gemini-3.8-flash")
 MCP_URL = os.environ.get("MCP_URL", "http://127.0.0.1:8080/mcp")
 VERIFIER_URL = os.environ.get("VERIFIER_URL", "http://127.0.0.1:8090").rstrip("/")
 VERIFY_TIMEOUT = float(os.environ.get("VERIFY_TIMEOUT", "25"))
-MAX_SEARCH_CALLS = int(os.environ.get("MAX_SEARCH_CALLS", "2"))
+MAX_SEARCH_CALLS = int(os.environ.get("MAX_SEARCH_CALLS", "1"))   # 2번째 검색은 첫 결과를 다시 읽혀 질문당 비용을 약 두 배로 만든다(실측 2026-12-11)
 TOKEN_TTL = 45 * 60   # Google ID 토큰 수명은 1시간. 여유를 두고 새로 받는다.
 NOT_FOUND = "말뭉치에서 근거로 확인된 비슷한 사례를 찾지 못했습니다."
 
 INSTRUCTION = """너는 국내외 기업 기술 블로그에서 비슷한 문제를 겪은 사례를 찾아 주는 도우미다.
 1. 사용자의 질문(한국어 또는 영어)을 받으면 먼저 search_techblog 도구로 검색한다. 영어 글도 함께 나오므로 질문 언어를 바꿀 필요는 없다.
-   결과가 질문과 맞지 않으면 질문을 더 구체적으로 바꿔 한 번 더 검색할 수 있다(최대 2번).
+   검색은 질문당 한 번만 할 수 있다. 그 한 번에 질문의 핵심 문제와 기술 이름이 모두 들어가게 검색어를 쓴다.
 2. 답은 한국어로 쓴다. 검색 결과에 있는 내용만 근거로 쓴다.
 3. 형식: 일반론이 아니라 "어느 회사가 어떤 상황에서 무엇을 했는지"를 사례별로 쓴다.
    첫 줄: 어떤 회사들의 사례를 찾았는지 한 문장 요약(링크 없이).

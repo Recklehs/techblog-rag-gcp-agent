@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 
 from mcp_server.search import search_posts
 
-MAX_TOP_K = 3   # 답이 사례를 최대 3개만 쓴다. 더 넘기면 초안·검증 모델 입력 비용만 는다(실측 2026-12-11). 모델이 크게 줘도 여기서 자른다
+MAX_TOP_K = 5   # 모델이 크게 줘도 여기서 자른다. 3편으로 줄이면 사례가 3→2개로 줄고 비용은 15%만 줄었다(실측 2026-12-11)
 
 mcp = MCPServer(
     name="techblog-search",
@@ -24,7 +24,7 @@ mcp = MCPServer(
     name="search_techblog",
     description=(
         "기업 기술 블로그 글 검색. query 는 한국어나 영어 자연어 질문(교차 언어 검색 가능). "
-        "결과: 관련도 순 글 목록(최대 3편) [{post_id, company, title, url, lang, excerpt}]. excerpt 는 그 글에서 질문과 가장 맞는 부분 발췌(여러 부분이면 [...] 로 구분)."
+        "결과: 관련도 순 글 목록(최대 5편) [{post_id, company, title, url, lang, excerpt}]. excerpt 는 그 글에서 질문과 가장 맞는 부분 발췌(여러 부분이면 [...] 로 구분)."
     ),
 )
 def search_techblog(query: str, top_k: int = MAX_TOP_K) -> list[dict]:
