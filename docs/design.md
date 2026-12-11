@@ -29,7 +29,7 @@
 | web | 채팅 화면, 비로그인 샘플 미리보기(`/api/samples`), Google ID 토큰 검증, 일일 횟수(5xx 시 복구), agent 호출·warm-up | FastAPI, 화면은 Vite + React + Tailwind(ObsidianUI 컴포넌트, 이미지 빌드 때 정적 파일로), google-auth, Firestore |
 | agent | 검색(질문당 1회 코드 상한) → 초안 → A2A 검증(병렬 warm-up, 45초 제한) → 문장 정리 | ADK 2.16 (LlmAgent, McpToolset, RemoteA2aAgent, 사용자 정의 BaseAgent), ADK API 서버 |
 | verifier | 문장마다 supported / insufficient / link_not_in_results + 이유, 근거 적합도 0~2 | ADK LlmAgent + output_schema, `to_a2a()`, 에이전트 카드 |
-| mcp | 질문 → RAG 상위 50청크 → 랭킹 API 재정렬 → 글 단위 상위 k개(회사·제목·URL·발췌 1,500자) | 공식 MCP SDK 2.3 (stateless streamable HTTP) |
+| mcp | 한국어·영어 검색어 각각 → RAG 상위 50청크 → (재정렬은 선택, 운영은 끔) → 글 단위로 묶어 두 결과를 번갈아 합친 상위 5편(회사·제목·URL·발췌 최대 3부분 × 1,500자) | 공식 MCP SDK 2.3 (stateless streamable HTTP) |
 | RAG Engine | 청킹 1024토큰·겹침 64토큰(실측 36,728청크), 임베딩 text-multilingual-embedding-002, 10개 배치 적재·저장·검색 | Serverless 모드, RAG 관리 Vector Search 2.0(인덱스 없음, KNN) |
 
 ## 3. 질문 하나가 처리되는 흐름

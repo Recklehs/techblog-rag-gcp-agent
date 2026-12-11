@@ -240,7 +240,7 @@ function PendingCard({ question }: { question: string }) {
 }
 
 const STEPS = [
-  { Icon: FileSearch, title: "사례를 찾습니다", body: "국내외 기업 기술 블로그 9,384편에서 질문과 가까운 글을 찾아 다시 정렬합니다." },
+  { Icon: FileSearch, title: "사례를 찾습니다", body: "국내외 기업 기술 블로그 9,384편에서 한국어와 영어 검색어로 질문과 가까운 글을 찾습니다." },
   { Icon: PenLine, title: "찾은 글로만 답합니다", body: "답변 에이전트가 검색된 글을 근거로 답을 쓰고, 문장마다 출처 링크를 붙입니다." },
   { Icon: ShieldCheck, title: "문장마다 검증합니다", body: "별도의 검증 에이전트가 문장별로 근거를 확인합니다. 근거가 부족한 문장은 빼고 이유를 보여 줍니다." },
 ]

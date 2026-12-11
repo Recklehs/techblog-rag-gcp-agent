@@ -18,7 +18,7 @@
    │                                             search_techblog ─▶ Vertex AI RAG Engine (Serverless)
    │                                               ├ text-multilingual-embedding-002, 1024토큰/겹침 64 (36,728청크)
    │                                               ├ RAG 관리 Vector Search 2.0 (인덱스 없음, KNN 10만 객체 한도)
-   │                                               └ Vertex 랭킹 API 재정렬 (MCP_RERANK=true, discoveryengine.viewer)
+   │                                               └ Vertex 랭킹 API 재정렬 (선택, 운영은 MCP_RERANK=false. D-G13)
    ├ verifier (RemoteA2aAgent) ── A2A JSON-RPC (ID 토큰, 45초, 병렬 warm-up) ──▶ ④ Cloud Run techblog-verifier (비공개)
    │                                                                               근거 검증 에이전트 (ADK LlmAgent, to_a2a, 에이전트 카드)
    └ 마무리(코드): 근거 부족·없는 링크 문장 제거, 검증 실패면 "검증 안 됨"으로 답
@@ -124,7 +124,7 @@ API 는 끄지 않는다(`disable_on_destroy=false`). 프로젝트째 지우는 
 | RAG Engine (`rag`, 재정렬 없음) | 0.397 | 0.416 | 0.545 | 0.205 | 0.71 |
 | **RAG Engine + 랭킹 API (`rag\|rank`)** | **0.410** | **0.422** | **0.569** | **0.238** | 0.70 |
 
-- Vertex 랭킹 API 적용 시 `ko_ko`(+0.024)·`cross_lang`(+0.033) 모두 상승해 운영 MCP 서버에 `MCP_RERANK=true`를 적용했다.
+- Vertex 랭킹 API 적용 시 `ko_ko`(+0.024)·`cross_lang`(+0.033) 모두 상승해 운영 MCP 서버에 `MCP_RERANK=true`를 적용했다. → 2026-12-11 사례 답변 형식으로 실제 질문 3개를 비교한 뒤 `MCP_RERANK=false`로 바꿨다(D-G13).
 - 자체 파이프라인 대비 격차의 주원인은 전체 질문의 43%인 **교차 언어(`cross_lang`)에서 768차원 `text-multilingual-embedding-002`의 성능 저하**와 RAG Engine 신규 검색 결과의 미채점 0점 처리(`judged@10=0.70`, 미판정 583쌍은 `eval/out/grading/batch_*.jsonl`로 내보냄)다.
 
 ### 2) 답변 품질 및 A2A 검증 효과 (20문항 라이브 E2E, 시드 20261208)
