@@ -51,7 +51,7 @@ def test_adk_toolset_lists_and_calls_search(mcp_url):
             await ts.close()
 
     res = asyncio.run(go())
-    assert calls == [("결제 무중단 전환", 10)]   # 공백 제거, top_k 상한 10
+    assert calls == [("결제 무중단 전환", 3)]   # 공백 제거, top_k 상한 3 (모델이 99 를 줘도)
     text = json.dumps(res, ensure_ascii=False, default=str)
     assert "결제 시스템 무중단 전환" in text and "https://example.com/a" in text
 
