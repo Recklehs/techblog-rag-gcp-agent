@@ -26,7 +26,7 @@
 
 | 서비스 | 하는 일 | 기술 |
 |---|---|---|
-| web | 채팅 화면, 비로그인 샘플 미리보기(`/api/samples`), Google ID 토큰 검증, 일일 횟수(5xx 시 복구), agent 호출·warm-up | FastAPI, HTML 한 장, google-auth, Firestore |
+| web | 채팅 화면, 비로그인 샘플 미리보기(`/api/samples`), Google ID 토큰 검증, 일일 횟수(5xx 시 복구), agent 호출·warm-up | FastAPI, 화면은 Vite + React + Tailwind(ObsidianUI 컴포넌트, 이미지 빌드 때 정적 파일로), google-auth, Firestore |
 | agent | 검색(최대 2회 코드 상한) → 초안 → A2A 검증(병렬 warm-up, 45초 제한) → 문장 정리 | ADK 2.16 (LlmAgent, McpToolset, RemoteA2aAgent, 사용자 정의 BaseAgent), ADK API 서버 |
 | verifier | 문장마다 supported / insufficient / link_not_in_results + 이유, 근거 적합도 0~2 | ADK LlmAgent + output_schema, `to_a2a()`, 에이전트 카드 |
 | mcp | 질문 → RAG 상위 50청크 → 랭킹 API 재정렬 → 글 단위 상위 k개(회사·제목·URL·발췌 1,500자) | 공식 MCP SDK 2.3 (stateless streamable HTTP) |

@@ -22,3 +22,6 @@ infra/terraform/.terraform/
 crash.log
 terraform.tfvars
 .terraform.tfstate.lock.info
+# 화면 빌드
+node_modules/
+web/static/

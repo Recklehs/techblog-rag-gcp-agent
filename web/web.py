@@ -1,6 +1,7 @@
 """공개용 웹 서버 (D-G10, D-G11): 채팅 화면 + Google 로그인 + 사용자별 횟수 제한 → 답변 에이전트 서비스 호출.
 
 GET  /            채팅 화면 (static/index.html, OAuth 클라이언트 ID 를 넣어 서빙)
+GET  /assets/*    화면 JS·CSS (frontend/ 를 빌드한 결과: make web-build)
 GET  /api/samples 비로그인 미리보기 예시 (클라우드·쿼터 소모 없음)
 GET  /api/me      로그인 확인 + 오늘 남은 횟수 (+ 답변 에이전트 백그라운드 warm-up)
 POST /api/chat    {"question": "..."} -> {"answer", "sentences": [{text, verdict, reason, kept}], "sources", "verified", "remaining"}
@@ -24,6 +25,7 @@ import httpx
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import quota as quota_mod
@@ -35,12 +37,12 @@ TOKEN_TTL = 45 * 60
 MAX_QUESTION = int(os.environ.get("MAX_QUESTION", "500"))
 WARMUP_COOLDOWN = 300.0
 _last_warmup = 0.0
-STATIC = Path(__file__).resolve().parent / "static"
+STATIC = Path(__file__).resolve().parent / "static"    # frontend/ 빌드 결과 (git 에 없음)
+SAMPLES = Path(__file__).resolve().parent / "samples.json"
 
 
 def load_samples() -> list[dict]:
-    p = STATIC / "samples.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    return json.loads(SAMPLES.read_text(encoding="utf-8")) if SAMPLES.exists() else []
 
 
 def verify_google_token(token: str) -> dict:
@@ -130,6 +132,7 @@ class Ask(BaseModel):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
 _quota = None    # 첫 요청 때 만든다(테스트는 미리 넣는다)
 
 

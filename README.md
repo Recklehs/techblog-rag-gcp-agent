@@ -28,7 +28,7 @@ GCS: docs/{v1_00..v1_08,addon}/<post_id>.txt (약 1,000개 단위 10개 배치)
 | 폴더 | 내용 |
 |---|---|
 | `ingest/` | `prepare_docs.py`(로컬: 글 → 파일), `rag_setup.py`(Serverless 전환, 코퍼스, import), `cleanup.py`, `cost.py`(예상 비용) |
-| `web/` | 화면 서버: `web.py`(로그인 확인·횟수·답변 에이전트 호출), `quota.py`(Firestore 일일 횟수), `static/index.html`, Dockerfile |
+| `web/` | 화면 서버: `web.py`(로그인 확인·횟수·답변 에이전트 호출), `quota.py`(Firestore 일일 횟수), `samples.json`(비로그인 예시), `frontend/`(화면: Vite + React + Tailwind, ObsidianUI 컴포넌트. `make web-build` 로 `static/` 에 빌드), Dockerfile(화면 빌드 포함) |
 | `agent/` | 답변 에이전트(순수 ADK): `techblog_agent/agent.py`(검색 → 초안 → A2A 검증 → 정리), `main.py`(ADK API 서버), Dockerfile |
 | `verifier/` | 근거 검증 에이전트: `verifier_agent/agent.py`(판정 지시문·출력 형식), `main.py`(A2A 서버), Dockerfile |
 | `mcp_server/` | MCP 서버(`search_techblog`), 검색·글 단위 묶기(`search.py`), Dockerfile |

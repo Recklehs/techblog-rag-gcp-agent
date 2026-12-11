@@ -6,3 +6,5 @@ infra
 tests
 **/__pycache__
 *.env
+**/node_modules
+web/static

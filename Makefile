@@ -19,7 +19,7 @@ TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$
           -var billing_account=$(BILLING_ACCOUNT) -var budget_amount=$(BUDGET_AMOUNT) -var budget_currency=$(BUDGET_CURRENCY)
 
 .PHONY: budget caps caps-plan caps-update caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
-        images deploy answer-eval eval-run eval-compare local-mcp local-verifier local-agent local-web cleanup cleanup-yes destroy check-env
+        web-build images deploy answer-eval eval-run eval-compare local-mcp local-verifier local-agent local-web cleanup cleanup-yes destroy check-env
 
 check-env:
 	@test -n "$(PROJECT_ID)" -a "$(PROJECT_ID)" != "your-project-id" || (echo "config.env 의 PROJECT_ID 를 채울 것" && exit 1)
@@ -27,7 +27,9 @@ check-env:
 ## ---- 로컬 (클라우드 호출 없음) ----
 setup:                ## 의존성 설치 (Python 3.12)
 	uv sync
-test:                 ## 단위·로컬 통합 테스트
+web-build:            ## 화면 빌드 (web/frontend -> web/static, Node 필요)
+	cd web/frontend && npm ci && npm run build
+test: web-build       ## 단위·로컬 통합 테스트
 	uv run pytest -q
 prepare:              ## ../data -> build/docs/{v1,addon}/<post_id>.txt, mcp_server/posts_meta.json
 	uv run python ingest/prepare_docs.py
@@ -94,7 +96,7 @@ local-verifier: check-env ## 근거 검증 에이전트 A2A 서버 (http://127.0
 local-agent: check-env ## 답변 에이전트 ADK API (http://127.0.0.1:8000). local-mcp, local-verifier 필요. 개발 UI 는 ADK_WEB=1
 	cd agent && ADK_WEB=$(ADK_WEB) $(VERTEX_ENV) MCP_URL=http://127.0.0.1:8080/mcp VERIFIER_URL=http://127.0.0.1:8090 \
 	  uv run python main.py
-local-web: check-env  ## 채팅 화면 (http://127.0.0.1:8081, 횟수는 메모리). local-agent 필요
+local-web: check-env web-build  ## 채팅 화면 (http://127.0.0.1:8081, 횟수는 메모리). local-agent 필요
 	cd web && QUOTA_BACKEND=memory AGENT_URL=http://127.0.0.1:8000 uv run python web.py
 
 ## ---- 정리 [클라우드] ----

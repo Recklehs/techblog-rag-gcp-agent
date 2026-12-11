@@ -18,3 +18,5 @@ docs/
 *.tfstate.*
 *.tfplan
 !mcp_server/posts_meta.json
+node_modules/
+web/static/
