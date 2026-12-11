@@ -1,12 +1,14 @@
-# techblog-rag on GCP (D-G05). 두 번에 나눠 apply 한다:
-#   1차: 이미지 변수 없이 -> API, 버킷, Artifact Registry, 서비스 계정, 권한
-#   2차: 이미지를 올린 뒤 mcp_image, agent_image, rag_corpus 를 주고 -> Cloud Run 서비스 2개
+# techblog-rag on GCP (D-G05, D-G11). 두 번에 나눠 apply 한다:
+#   1차: 이미지 변수 없이 -> API, 버킷, Artifact Registry, 서비스 계정 4개, 권한, Firestore
+#   2차: 이미지를 올린 뒤 이미지 4개, oauth_client_id, rag_corpus 를 주고 -> Cloud Run 서비스 4개
 data "google_project" "this" {}
 
 locals {
   bucket = var.bucket_name != "" ? var.bucket_name : "${var.project_id}-techblog-rag"
   services = toset([
-    "aiplatform.googleapis.com", # RAG Engine, Gemini, 랭킹 API(RAG Engine 경유)
+    "aiplatform.googleapis.com",      # RAG Engine, Gemini
+    "vectorsearch.googleapis.com",    # RAG Engine Serverless 벡터 DB (Agent Retrieval / Vector Search 2.0)
+    "discoveryengine.googleapis.com", # Vertex 랭킹 API (RankService, discoveryengine.rankingConfigs.rank)
     "run.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com", # 이미지 빌드 (gcloud builds submit)
@@ -52,27 +54,37 @@ resource "google_artifact_registry_repository" "images" {
 resource "google_service_account" "mcp" {
   account_id   = "techblog-mcp"
   display_name = "techblog MCP server (RAG Engine 검색)"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_service_account" "agent" {
   account_id   = "techblog-agent"
   display_name = "techblog 답변 에이전트 (Gemini + MCP·verifier 호출)"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_service_account" "verifier" {
   account_id   = "techblog-verifier"
   display_name = "techblog 근거 검증 에이전트 (Gemini 만)"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_service_account" "web" {
   account_id   = "techblog-web"
   display_name = "techblog 화면 서버 (Firestore 횟수 + agent 호출)"
+  depends_on   = [google_project_service.apis]
 }
 
-# MCP: RAG Engine 검색(retrieveContexts)과 랭킹. 미리 정의된 역할 중 가장 좁은 것이 aiplatform.user.
+# MCP: RAG Engine 검색(retrieveContexts)은 aiplatform.user, Vertex 랭킹 API(RankService)는 discoveryengine.viewer 필요.
 resource "google_project_iam_member" "mcp_aiplatform" {
   project = var.project_id
   role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.mcp.email}"
+}
+
+resource "google_project_iam_member" "mcp_discoveryengine" {
+  project = var.project_id
+  role    = "roles/discoveryengine.viewer"
   member  = "serviceAccount:${google_service_account.mcp.email}"
 }
 
@@ -82,6 +94,7 @@ resource "google_project_iam_custom_role" "model_invoker" {
   title       = "techblog Gemini invoker"
   description = "Vertex AI 모델 호출(generateContent)만"
   permissions = ["aiplatform.endpoints.predict"]
+  depends_on  = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "model_invoker" {
@@ -98,11 +111,18 @@ resource "google_project_iam_member" "web_firestore" {
   member  = "serviceAccount:${google_service_account.web.email}"
 }
 
-# RAG Engine 이 import 때 버킷을 읽는다. 서비스 에이전트는 첫 코퍼스를 만들 때 생긴다.
+# RAG Engine 이 import 때 버킷을 읽고(objectViewer) import_result_sink 결과 로그를 쓴다(objectCreator).
 resource "google_storage_bucket_iam_member" "rag_reads_bucket" {
   count  = var.grant_rag_service_agent_bucket_read ? 1 : 0
   bucket = google_storage_bucket.docs.name
   role   = "roles/storage.objectViewer"
+  member = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-vertex-rag.iam.gserviceaccount.com"
+}
+
+resource "google_storage_bucket_iam_member" "rag_writes_results" {
+  count  = var.grant_rag_service_agent_bucket_read ? 1 : 0
+  bucket = google_storage_bucket.docs.name
+  role   = "roles/storage.objectCreator"
   member = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-vertex-rag.iam.gserviceaccount.com"
 }
 
@@ -135,7 +155,7 @@ locals {
     }
     agent = {
       image = var.agent_image, sa = google_service_account.agent.email, memory = "1Gi", max = 2
-      env = { MCP_URL = "${local.run_url.mcp}/mcp", VERIFIER_URL = local.run_url.verifier, VERIFY_TIMEOUT = "15",
+      env = { MCP_URL = "${local.run_url.mcp}/mcp", VERIFIER_URL = local.run_url.verifier, VERIFY_TIMEOUT = "45",
         AGENT_MODEL = var.agent_model, GOOGLE_GENAI_USE_VERTEXAI = "TRUE", GOOGLE_CLOUD_PROJECT = var.project_id,
       GOOGLE_CLOUD_LOCATION = var.model_location }
     }
@@ -156,6 +176,7 @@ resource "google_cloud_run_v2_service" "svc" {
   deletion_protection = false
   template {
     service_account = each.value.sa
+    timeout         = "150s"
     scaling {
       min_instance_count = 0
       max_instance_count = each.value.max
@@ -163,8 +184,9 @@ resource "google_cloud_run_v2_service" "svc" {
     containers {
       image = each.value.image
       resources {
-        limits   = { cpu = "1", memory = each.value.memory }
-        cpu_idle = true
+        limits            = { cpu = "1", memory = each.value.memory }
+        cpu_idle          = true
+        startup_cpu_boost = true # 콜드 스타트 기동 가속(기동 구간만 2 vCPU, 유휴 시 0원으로 축소)
       }
       dynamic "env" {
         for_each = each.value.env
@@ -180,12 +202,17 @@ resource "google_cloud_run_v2_service" "svc" {
 
 # 서비스 간 호출 권한: 호출하는 쪽 서비스 계정 -> 받는 쪽 서비스의 run.invoker
 locals {
-  invokers = {
+  base_invokers = {
     agent_to_mcp      = { svc = "mcp", member = "serviceAccount:${google_service_account.agent.email}" }
     agent_to_verifier = { svc = "verifier", member = "serviceAccount:${google_service_account.agent.email}" }
     web_to_agent      = { svc = "agent", member = "serviceAccount:${google_service_account.web.email}" }
     public_web        = { svc = "web", member = "allUsers" } # 앱이 Google 로그인·일일 횟수를 직접 확인한다(D-G10)
   }
+  eval_invokers = var.eval_invoker_member != "" ? {
+    eval_to_agent    = { svc = "agent", member = var.eval_invoker_member }
+    eval_to_verifier = { svc = "verifier", member = var.eval_invoker_member }
+  } : {}
+  invokers = merge(local.base_invokers, local.eval_invokers)
 }
 
 resource "google_cloud_run_v2_service_iam_member" "invoker" {

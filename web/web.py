@@ -1,8 +1,9 @@
 """공개용 웹 서버 (D-G10, D-G11): 채팅 화면 + Google 로그인 + 사용자별 횟수 제한 → 답변 에이전트 서비스 호출.
 
-GET  /           채팅 화면 (static/index.html, OAuth 클라이언트 ID 를 넣어 서빙)
-GET  /api/me     로그인 확인 + 오늘 남은 횟수
-POST /api/chat   {"question": "..."} -> {"answer", "sentences": [{text, verdict, reason, kept}], "sources", "verified", "remaining"}
+GET  /            채팅 화면 (static/index.html, OAuth 클라이언트 ID 를 넣어 서빙)
+GET  /api/samples 비로그인 미리보기 예시 (클라우드·쿼터 소모 없음)
+GET  /api/me      로그인 확인 + 오늘 남은 횟수 (+ 답변 에이전트 백그라운드 warm-up)
+POST /api/chat    {"question": "..."} -> {"answer", "sentences": [{text, verdict, reason, kept}], "sources", "verified", "remaining"}
 GET  /healthz
 
 인증: 브라우저가 Google Identity Services 로 받은 ID 토큰을 Authorization: Bearer 로 보낸다.
@@ -11,6 +12,8 @@ GET  /healthz
   질문 하나마다 새 세션을 쓰고 답한 뒤 지운다(인스턴스가 여러 개여도 세션이 어긋나지 않는다).
 로컬  cd web && QUOTA_BACKEND=memory OAUTH_CLIENT_ID=<id> AGENT_URL=http://127.0.0.1:8000 uv run python web.py  (http://127.0.0.1:8081)
 """
+import asyncio
+import json
 import os
 import time
 import uuid
@@ -27,10 +30,17 @@ import quota as quota_mod
 
 AGENT_URL = os.environ.get("AGENT_URL", "http://127.0.0.1:8000").rstrip("/")
 AGENT_APP = "techblog_agent"
-AGENT_TIMEOUT = float(os.environ.get("AGENT_TIMEOUT", "90"))
+AGENT_TIMEOUT = float(os.environ.get("AGENT_TIMEOUT", "140"))
 TOKEN_TTL = 45 * 60
-MAX_QUESTION = 1000
+MAX_QUESTION = int(os.environ.get("MAX_QUESTION", "500"))
+WARMUP_COOLDOWN = 300.0
+_last_warmup = 0.0
 STATIC = Path(__file__).resolve().parent / "static"
+
+
+def load_samples() -> list[dict]:
+    p = STATIC / "samples.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
 
 
 def verify_google_token(token: str) -> dict:
@@ -141,8 +151,28 @@ def index():
     return html.replace("__OAUTH_CLIENT_ID__", os.environ.get("OAUTH_CLIENT_ID", ""))
 
 
+async def warmup_agent() -> None:
+    """사용자가 로그인해 질문을 입력하는 동안 비공개 agent 컨테이너를 미리 깨운다."""
+    global _last_warmup
+    now = time.time()
+    if now - _last_warmup < WARMUP_COOLDOWN or urlparse(AGENT_URL).hostname in ("127.0.0.1", "localhost", "::1"):
+        return
+    _last_warmup = now
+    try:
+        async with httpx.AsyncClient(base_url=AGENT_URL, timeout=10.0, headers=_agent_token.headers()) as c:
+            await c.get("/list-apps")
+    except Exception:
+        pass
+
+
+@app.get("/api/samples")
+def samples():
+    return {"samples": load_samples()}
+
+
 @app.get("/api/me")
-def me(user: dict = Depends(current_user)):
+async def me(user: dict = Depends(current_user)):
+    asyncio.create_task(warmup_agent())
     return {"email": user.get("email"), "remaining": get_quota().peek(user["sub"])}
 
 
@@ -151,7 +181,8 @@ async def chat(body: Ask, user: dict = Depends(current_user)):
     q = body.question.strip()
     if not q:
         raise HTTPException(422, "질문이 비어 있습니다")
-    r = get_quota().take(user["sub"])
+    quota = get_quota()
+    r = quota.take(user["sub"])
     if not r.ok:
         who = "오늘 질문 횟수를 다 썼습니다" if r.reason == "user" else "오늘 서비스 전체 질문 한도에 도달했습니다"
         return JSONResponse({"detail": f"{who}. 약 {r.retry_after // 3600 + 1}시간 뒤(자정)에 초기화됩니다",
@@ -160,7 +191,11 @@ async def chat(body: Ask, user: dict = Depends(current_user)):
     try:
         res = await run_agent(q, user["sub"])
     except Exception:
-        raise HTTPException(502, "답변 에이전트가 응답하지 않았습니다. 잠시 뒤 다시 시도해 주세요")
+        try:
+            quota.release(user["sub"])
+        except Exception:
+            pass
+        raise HTTPException(502, "답변 에이전트가 응답하지 않았습니다. 횟수는 차감되지 않았으니 잠시 뒤 다시 시도해 주세요")
     return {**{k: res.get(k) for k in ("answer", "sentences", "sources", "verified", "relevance")},
             "remaining": r.remaining}
 

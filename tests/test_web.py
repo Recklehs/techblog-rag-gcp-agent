@@ -79,8 +79,16 @@ def test_global_limit(client):
 
 def test_question_validation(client):
     assert client.post("/api/chat", json={"question": ""}, headers=H("alice")).status_code == 422
-    assert client.post("/api/chat", json={"question": "x" * 1001}, headers=H("alice")).status_code == 422
+    assert client.post("/api/chat", json={"question": "x" * 501}, headers=H("alice")).status_code == 422
     assert client.post("/api/chat", json={"question": "   "}, headers=H("alice")).status_code == 422
+
+
+def test_public_samples_without_login(client):
+    r = client.get("/api/samples")
+    assert r.status_code == 200
+    samples = r.json()["samples"]
+    assert len(samples) >= 2 and all(s["verified"] and s["sentences"] for s in samples)
+    assert client.get("/api/me", headers=H("alice")).json()["remaining"] == 2  # 횟수 소모 없음
 
 
 def test_decide_and_reset():
@@ -91,12 +99,13 @@ def test_decide_and_reset():
     assert quota.seconds_to_reset(t) == 61 and quota.today(t) == "2026-12-08"
 
 
-def test_agent_failure_is_502(client, monkeypatch):
+def test_agent_failure_is_502_and_refunds_quota(client, monkeypatch):
     async def boom(q, uid):
         raise RuntimeError("down")
     monkeypatch.setattr(web, "run_agent", boom)
     r = client.post("/api/chat", json={"question": "a"}, headers=H("alice"))
-    assert r.status_code == 502
+    assert r.status_code == 502 and "차감되지 않았으니" in r.json()["detail"]
+    assert client.get("/api/me", headers=H("alice")).json()["remaining"] == 2
 
 
 def test_chat_returns_verification(client):
@@ -135,17 +144,21 @@ def test_run_agent_calls_adk_api_and_deletes_session(monkeypatch):
     assert calls[0] == ("POST", "/run") and calls[1][0] == "DELETE" and calls[1][1].startswith("/apps/techblog_agent/users/u42/sessions/")
 
 
-def test_answer_eval_scoring():
+def test_answer_eval_scoring(tmp_path):
     from eval import answer_eval as E
     res = {"verified": True, "relevance": 2, "sources": [{"url": "https://ex.com/a"}],
-           "sentences": [{"text": "요약", "verdict": "supported"},
-                         {"text": "- a (https://ex.com/a)", "verdict": "supported"},
-                         {"text": "- b (https://ex.com/a)", "verdict": "insufficient"},
-                         {"text": "- c (https://ex.com/z)", "verdict": "link_not_in_results"}]}
+           "sentences": [{"text": "요약", "verdict": "supported", "kept": True},
+                         {"text": "- a (https://ex.com/a)", "verdict": "supported", "kept": True},
+                         {"text": "- b (https://ex.com/a)", "verdict": "insufficient", "kept": False},
+                         {"text": "- c (https://ex.com/z)", "verdict": "link_not_in_results", "kept": False}]}
     s = E.score(res, "https://ex.com/a")
     assert s["supported"] == 1 / 3 and s["insufficient"] == 1 / 4 and s["link_error"] == 1 / 3 and s["gold_cited"]
+    assert s["final_supported"] == 1.0 and s["final_bad"] == 0.0 and s["dropped_rate"] == 0.5
     s2 = E.score({**res, "verified": False}, None)
-    assert s2["supported"] is None and s2["gold_cited"] is None
+    assert s2["supported"] is None and s2["final_supported"] is None and s2["gold_cited"] is None
     summ = E.summarize([s, s2])
-    assert summ["검증 실패"] == 1 and summ["근거 일치율"] == round(1 / 3, 3)
+    assert summ["검증 실패"] == 1 and summ["근거 일치율"] == round(1 / 3, 3) and summ["최종 근거 일치율(검증 후)"] == 1.0
+    audit_file = tmp_path / "audit.jsonl"
+    assert E.write_blind_audit({"0": {"q": "질문", "result": res}}, [0], audit_file) == 4
+    assert "verdict" not in audit_file.read_text(encoding="utf-8").splitlines()[0] or "human_or_cross_verdict" in audit_file.read_text(encoding="utf-8")
     assert E.sample(list(range(116)), 20) == E.sample(list(range(116)), 20) and len(set(E.sample(list(range(116)), 20))) == 20

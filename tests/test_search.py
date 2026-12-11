@@ -1,4 +1,4 @@
-from mcp_server.search import check_order, group_by_post, post_id_from_uri
+from mcp_server.search import EXCERPT_CHARS, check_order, group_by_post, post_id_from_uri
 
 
 def ctx(pid, text="t", score=None, part="v1"):
@@ -7,9 +7,11 @@ def ctx(pid, text="t", score=None, part="v1"):
 
 def test_post_id_from_uri():
     assert post_id_from_uri("gs://b/docs/v1/53bb6e6b94d9d9f8.txt") == "53bb6e6b94d9d9f8"
+    assert post_id_from_uri("gs://b/docs/v1_00/53bb6e6b94d9d9f8.txt") == "53bb6e6b94d9d9f8"
     assert post_id_from_uri("gs://b/docs/addon/0123456789abcdef.txt") == "0123456789abcdef"
     assert post_id_from_uri("gs://b/other/readme.txt") is None
     assert post_id_from_uri("") is None
+    assert EXCERPT_CHARS >= 1500
 
 
 def test_group_by_post_keeps_first_chunk_per_post_and_order():

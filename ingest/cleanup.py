@@ -63,8 +63,8 @@ def main():
                 if not vs.exists(it["collection"], s):
                     break
             if vs.exists(it["collection"], s):
-                vs.delete(it["collection"], s)
-                print(f"남아 있던 컬렉션 삭제 요청: {it['collection']}")
+                vs.delete(it["collection"], s, force=True)
+                print(f"남아 있던 컬렉션 삭제 요청(force=true): {it['collection']}")
             else:
                 print(f"컬렉션도 사라짐: {it['collection']}")
     if a.spanner_unprovision:

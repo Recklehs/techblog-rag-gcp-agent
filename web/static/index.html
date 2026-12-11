@@ -34,6 +34,10 @@
   .bad { background:#ffebe9; color:#cf222e; }
   details { margin-top:10px; font-size:.9rem; color:var(--muted); white-space:normal; }
   details li { margin:4px 0; }
+  .samples { margin:14px 0 18px; padding:12px 14px; background:var(--bg); border:1px solid var(--line); border-radius:10px; }
+  .sample-btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .sbtn { padding:6px 12px; font-size:.88rem; background:#fff; color:var(--fg); border:1px solid var(--line); border-radius:16px; }
+  .sbtn:hover { border-color:var(--accent); color:var(--accent); }
 </style>
 </head>
 <body>
@@ -46,18 +50,23 @@
     <div class="muted" id="who"></div>
   </header>
 
+  <section class="samples" id="samplesBox" hidden>
+    <div class="muted"><b>로그인 없이 답변·A2A 문장별 검증 결과 미리보기</b> (클릭 시 즉시 표시 · 횟수 차감 없음)</div>
+    <div class="sample-btns" id="sampleBtns"></div>
+  </section>
+
   <section id="login">
-    <p>Google 계정으로 로그인하면 하루 정해진 횟수만큼 질문할 수 있습니다.</p>
+    <p>직접 새 질문을 입력하려면 Google 계정으로 로그인해 주세요 (하루 정해진 횟수 제공).</p>
     <div id="gbtn"></div>
   </section>
 
   <section id="app" hidden>
     <form id="f">
-      <textarea id="q" maxlength="1000" placeholder="예: 카프카 클러스터를 무중단으로 옮긴 사례" required></textarea>
+      <textarea id="q" maxlength="500" placeholder="예: 카프카 클러스터를 무중단으로 옮긴 사례 (최대 500자)" required></textarea>
       <button id="send">질문</button>
     </form>
-    <div id="log"></div>
   </section>
+  <div id="log"></div>
 </main>
 <script>
 const CLIENT_ID = "__OAUTH_CLIENT_ID__";
@@ -128,6 +137,40 @@ async function start() {
   } catch (e) { logout(); }
 }
 
+function appendResult(question, r, isSample) {
+  const box = el("div", "msg a");
+  if (isSample) box.append(el("div", "muted", "미리보기 예시 (실제 서비스 출력 형식 · A2A 문장별 검증 배지 및 제외 문장 표시)"));
+  renderAnswer(box, r);
+  if (r.sources && r.sources.length) {
+    const cards = el("div", "cards");
+    for (const s of r.sources) {
+      const c = el("a", "card"); c.href = s.url; c.target = "_blank"; c.rel = "noopener noreferrer";
+      c.append(el("b", null, s.title || s.url), el("span", "muted", (s.company || "") + (s.lang ? " · " + s.lang : "")));
+      cards.append(c);
+    }
+    box.append(cards);
+  }
+  return box;
+}
+
+async function loadSamples() {
+  try {
+    const r = await fetch("/api/samples");
+    if (!r.ok) return;
+    const { samples } = await r.json();
+    if (!samples || !samples.length) return;
+    for (const s of samples) {
+      const b = el("button", "sbtn", s.question); b.type = "button";
+      b.onclick = () => {
+        $("log").prepend(appendResult(s.question, s, true));
+        $("log").prepend(el("div", "msg q", "[예시] " + s.question));
+      };
+      $("sampleBtns").append(b);
+    }
+    $("samplesBox").hidden = false;
+  } catch (_) {}
+}
+
 $("f").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const q = $("q").value.trim(); if (!q) return;
@@ -137,18 +180,7 @@ $("f").addEventListener("submit", async (ev) => {
   $("log").children[0].after(pending);
   try {
     const r = await api("/api/chat", { question: q });
-    const box = el("div", "msg a");
-    renderAnswer(box, r);
-    if (r.sources && r.sources.length) {
-      const cards = el("div", "cards");
-      for (const s of r.sources) {
-        const c = el("a", "card"); c.href = s.url; c.target = "_blank"; c.rel = "noopener noreferrer";
-        c.append(el("b", null, s.title || s.url), el("span", "muted", (s.company || "") + (s.lang ? " · " + s.lang : "")));
-        cards.append(c);
-      }
-      box.append(cards);
-    }
-    pending.replaceWith(box);
+    pending.replaceWith(appendResult(q, r, false));
     setRemaining(r.remaining);
     $("q").value = "";
   } catch (e) {
@@ -157,8 +189,11 @@ $("f").addEventListener("submit", async (ev) => {
 });
 
 window.onload = () => {
-  google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onLogin });
-  google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", locale: "ko" });
+  loadSamples();
+  if (window.google && google.accounts && CLIENT_ID) {
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onLogin });
+    google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", locale: "ko" });
+  }
   if (token) start();
 };
 </script>

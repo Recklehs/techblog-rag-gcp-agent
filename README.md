@@ -1,24 +1,28 @@
 # techblog-rag on Google Cloud
 
-국내외 기업 기술 블로그 9,384개 글(한국어·영어, techblog-rag 말뭉치 v2)에서 "비슷한 문제를 겪은 사례"를 찾아 주는 에이전트.
+국내외 기업 기술 블로그 9,384개 글(한국어·영어, techblog-rag 말뭉치 v2)에서 "비슷한 문제를 겪은 사례"를 찾아 근거 링크와 A2A 문장별 검증 결과까지 돌려주는 멀티 에이전트 서비스.
+
+- **라이브 데모**: https://techblog-web-k57gwnl46q-uc.a.run.app *(로그인 없이 실제 실행 결과 미리보기 지원, Google 로그인 시 하루 10회 직접 질문)*
+- **핵심 스택**: GCP Cloud Run 4개(최소 권한 SA 4개), Terraform IaC, Vertex AI RAG Engine(Serverless + Vector Search 2.0), Vertex Ranking API, Google ADK(`McpToolset`, `RemoteA2aAgent`, `to_a2a()`), Firestore
 
 ```
-브라우저 (채팅 화면, Google 로그인 버튼 → Google ID 토큰)
+브라우저 (채팅 화면, 비로그인 샘플 미리보기 + Google 로그인 → Google ID 토큰)
    │ HTTPS + Bearer 토큰
    ▼
-① Cloud Run techblog-web (공개, allUsers)          화면 + 로그인 확인 + 일일 횟수(사용자 10 / 전체 60 ─▶ Firestore)
+① Cloud Run techblog-web (공개, allUsers)          화면 + 로그인 확인 + 일일 횟수(사용자 10 / 전체 60 ─▶ Firestore, 5xx 시 복구)
    │ ADK API /run (서비스 계정 ID 토큰)
    ▼
 ② Cloud Run techblog-agent (비공개)                답변 에이전트 = ADK AnswerPipeline
-   ├ drafter (LlmAgent, Gemini) ── MCP (streamable HTTP, ID 토큰) ──▶ ③ Cloud Run techblog-mcp (비공개)
-   │                                                                     search_techblog ─▶ Vertex AI RAG Engine (Serverless)
-   │                                                                       ├ text-multilingual-embedding-002, 512토큰/겹침 0
-   │                                                                       ├ RAG 관리 Vector Search 2.0 (인덱스 없음, KNN 10만 객체 한도)
-   │                                                                       └ (선택) Vertex 랭킹 API 재정렬
-   ├ verifier (RemoteA2aAgent) ── A2A JSON-RPC (ID 토큰, 15초) ──▶ ④ Cloud Run techblog-verifier (비공개)
-   │                                                                     근거 검증 에이전트 (ADK LlmAgent, to_a2a, 에이전트 카드)
+   ├ drafter (LlmAgent, Gemini 3.8 Flash, 검색 최대 2회 하드 캡)
+   │    └─ MCP (streamable HTTP, ID 토큰) ──▶ ③ Cloud Run techblog-mcp (비공개)
+   │                                             search_techblog ─▶ Vertex AI RAG Engine (Serverless)
+   │                                               ├ text-multilingual-embedding-002, 1024토큰/겹침 64 (36,728청크)
+   │                                               ├ RAG 관리 Vector Search 2.0 (인덱스 없음, KNN 10만 객체 한도)
+   │                                               └ Vertex 랭킹 API 재정렬 (MCP_RERANK=true, discoveryengine.viewer)
+   ├ verifier (RemoteA2aAgent) ── A2A JSON-RPC (ID 토큰, 45초, 병렬 warm-up) ──▶ ④ Cloud Run techblog-verifier (비공개)
+   │                                                                               근거 검증 에이전트 (ADK LlmAgent, to_a2a, 에이전트 카드)
    └ 마무리(코드): 근거 부족·없는 링크 문장 제거, 검증 실패면 "검증 안 됨"으로 답
-GCS: docs/{v1,addon}/<post_id>.txt
+GCS: docs/{v1_00..v1_08,addon}/<post_id>.txt (약 1,000개 단위 10개 배치)
 ```
 
 | 폴더 | 내용 |
@@ -30,7 +34,7 @@ GCS: docs/{v1,addon}/<post_id>.txt
 | `mcp_server/` | MCP 서버(`search_techblog`), 검색·글 단위 묶기(`search.py`), Dockerfile |
 | `infra/terraform/` | API, 버킷, Artifact Registry, 서비스 계정 4개(최소 권한), Firestore, Cloud Run 4개, 로그, 예산 알림 |
 | `eval/` | 검색 평가: 116문항(`run_eval.py`)과 기준선 비교(`compare.py`, `metrics.py`). 답변 평가: 20문항(`answer_eval.py`) |
-| `docs/decisions.md` | 결정 기록 D-G01~D-G11 |
+| `docs/decisions.md` | 결정 기록 D-G01~D-G12 |
 | `scripts/spend_caps.py` | 지출 상한 예산 2개 (Billing Budget API) |
 
 서비스 간 호출과 권한 (D-G11):
@@ -39,8 +43,8 @@ GCS: docs/{v1,addon}/<post_id>.txt
 |---|---|---|
 | web | Firestore 읽기·쓰기(`datastore.user`), agent 호출 | 누구나(allUsers). 앱이 Google 로그인·횟수 확인 |
 | agent | Gemini 호출만(사용자 정의 역할 `aiplatform.endpoints.predict`), mcp·verifier 호출 | web 서비스 계정만 |
-| verifier | Gemini 호출만 | agent 서비스 계정만 |
-| mcp | RAG 검색·랭킹(`aiplatform.user`) | agent 서비스 계정만 |
+| verifier | Gemini 호출만 | agent 서비스 계정만 (평가 시 선택 `eval_invoker_member`) |
+| mcp | RAG 검색(`aiplatform.user`) + Vertex 랭킹(`discoveryengine.viewer`) | agent 서비스 계정만 |
 
 원문 데이터는 상위 폴더 `../data` 를 읽기만 한다(복사·수정하지 않음).
 
@@ -59,18 +63,18 @@ make tf-init
 
 | 순서 | 명령 | 하는 일 |
 |---|---|---|
-| 0 | `make caps-plan` → `make caps YES=--yes` | **지출 상한**: aiplatform ₩10,000, Cloud Run ₩3,000 (넘으면 그 서비스 사용이 그달 말까지 멈춤) |
-| 1 | `make tf-base` | API 켜기, 버킷, 레지스트리, 서비스 계정, 전체 알림 예산 ₩13,000 (실제·예측 50/90/100%) |
+| 0 | `make caps-plan` → `make caps YES=--yes` (기존 상한 조정은 `make caps-update YES=--yes`) | **지출 상한**: aiplatform ₩9,000, Cloud Run ₩1,500 ($10 크레딧 내 $2+ 안전 버퍼) |
+| 1 | `make tf-base` | API 켜기(`discoveryengine` 포함), 버킷, 레지스트리, 서비스 계정 4개, 전체 알림 예산 ₩12,000 (실제·예측 50/90/100%) |
 | 2 | `make rag-mode` | **RAG Engine 을 Serverless 모드로.** 코퍼스보다 먼저 (기본값 Spanner Basic 은 상시 과금) |
 | 3 | `make rag-create` | 코퍼스 생성 → 출력된 이름을 `config.env` 의 `RAG_CORPUS` 에 |
 | 4 | `make rag-grant` | RAG 서비스 에이전트에 버킷 읽기 권한 (3 에서 서비스 에이전트가 생긴 뒤) |
-| 5 | `make upload` | `build/docs` → `gs://$BUCKET/docs` (약 122MB) |
-| 6 | `make rag-import` (예상 비용 확인) → `make rag-import YES=--yes` → `make rag-status` | 512토큰·겹침 0 으로 가져오기. 부분마다 청크 수를 세고 **90,000 을 넘으면 멈춘다**(KNN 한도 10만, D-G08). 파일 9,384개·청크 수·인덱스 없음 확인 |
-| 7 | `make eval-run` (예상 비용 확인) → `make eval-run YES=--yes` → `make eval-compare` | 116문항 × 2설정 검색, 기준선과 비교표 `eval/out/compare_v4_4.md` |
+| 5 | `make upload` | `build/docs/{v1_00..08,addon}` → `gs://$BUCKET/docs` (10개 배치 폴더, 약 122MB) |
+| 6 | `make rag-import` (예상 비용 확인) → `make rag-import YES=--yes` → `make rag-status` | 512토큰·겹침 50 으로 10개 배치 적재. 배치마다 청크 수를 세고 **90,000 을 넘으면 멈춘다**(KNN 한도 10만, D-G08). 대기 중 7.5·8 병렬 가능 |
+| 7 | `make eval-run` (예상 비용 확인) → `make eval-run YES=--yes` → `make eval-compare` | 116문항 × 2설정 검색, 기준선과 비교표 `eval/out/compare_v4_4.md` (재정렬 우위면 `MCP_RERANK=true`) |
 | 7.5 | 콘솔 수동 단계 (아래) | OAuth 동의 화면, 웹 클라이언트 ID → `config.env` 의 `OAUTH_CLIENT_ID` |
-| 8 | `make images` | Cloud Build 로 이미지 4개 (출력된 TAG 기억) |
-| 9 | `make deploy TAG=...` | Firestore, Cloud Run 4개. 그다음 `terraform output web_url` 을 OAuth 클라이언트의 승인된 JavaScript 출처에 추가 |
-| 10 | `make answer-eval` (예상 비용 확인) → `make answer-eval YES=--yes` | 답변 품질 20문항: 근거 일치율, 근거 없는 문장, 링크 오류율, 적합도, 정답 글 인용률 → `eval/out/answer_eval.md` |
+| 8 | `make images` | Cloud Build 로 이미지 4개 (`.gcloudignore` 로 `posts_meta.json` 포함 보장, 출력된 TAG 기억) |
+| 9 | `make deploy TAG=...` | Firestore, Cloud Run 4개(`startup_cpu_boost` 활성). 그다음 `terraform output web_url` 을 OAuth 클라이언트의 승인된 JavaScript 출처에 추가 |
+| 10 | `make answer-eval` (예상 비용 확인) → `make answer-eval YES=--yes` | 답변 품질 20문항: **초안 vs A2A 검증 후 최종 답** 비교표(`eval/out/answer_eval.md`) + 블라인드 검수 시트(`answer_eval_audit.jsonl`) |
 
 로컬에서 클라우드 코퍼스에 붙여 보기 (터미널 4개): `make local-mcp`, `make local-verifier`, `make local-agent`, `make local-web`
 → 채팅 화면 http://127.0.0.1:8081 (횟수는 메모리). ADK 개발 UI 로 이벤트(도구 호출·A2A 호출)를 보려면 `make local-agent ADK_WEB=1` 후 http://127.0.0.1:8000.
@@ -93,8 +97,8 @@ Terraform 으로 만들 수 없는 부분이다. 프로젝트 `techblog-rag-agen
 - RAG Engine Serverless: 관리 무료. 벡터 저장(Vector Search 2.0), 임베딩(import 때 약 10만 청크 1회 + 질문마다), 랭킹 API 는 쓴 만큼. **예전에 Spanner 모드를 켠 적이 있으면 그쪽은 따로 과금**될 수 있다.
 - Gemini: 질문마다 2~4회 호출(초안 1~3 + 검증 1). Cloud Run 4개 모두 최소 인스턴스 0 (요청 없으면 0원), 최대 2.
 - 크레딧은 월 약 ₩13,436 뿐이고 넘으면 카드로 청구된다(유료 계정).
-- 지출 상한(`make caps`): aiplatform ₩10,000, Cloud Run ₩3,000. 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
-- 전체 알림 예산 ₩13,000(Terraform): 알림만, 멈추지 않는다.
+- 지출 상한(`make caps`, 조정은 `make caps-update`): aiplatform ₩9,000, Cloud Run ₩1,500 ($10 크레딧 내 $2+ 버퍼). 즉시 멈추지는 않아 조금 넘을 수 있다. 풀기: `uv run python scripts/spend_caps.py lift <이름> --yes`.
+- 전체 알림 예산 ₩12,000(Terraform): 알림만, 멈추지 않는다.
 - 임베딩 적재·평가 검색은 예상 비용을 먼저 출력하고 `YES=--yes` 없이는 실행하지 않는다. 단가는 2026-12-08 가격 페이지 기준(config.env `PRICE_*`).
 - 화면 서버(web)만 공개 주소고, Google 로그인이 있어야 질문할 수 있고, 사용자당 하루 10회·전체 하루 60회(서울 자정 초기화)로 막는다. 그 위에 지출 상한이 있다.
 - Firestore: 질문 1회 = 읽기 2·쓰기 2 (+ 화면 열 때 읽기 1). 무료 사용량 하루 읽기 5만·쓰기 2만, 저장 1GiB (프로젝트당 무료 DB 1개). 전체 60회면 무료 안이다.
@@ -109,8 +113,36 @@ make destroy          # Cloud Run, 버킷(파일 포함), 레지스트리, 서�
 ```
 API 는 끄지 않는다(`disable_on_destroy=false`). 프로젝트째 지우는 것이 가장 확실하다.
 
-## 평가 읽는 법
+## 실측 평가 결과 (2026-12-10, 9,384편 / 36,728청크 적재 후)
 
-`eval/out/compare_v4_4.md` 의 기준선: 자체 dense + Nemotron 리랭커 0.741, + doc2query 0.757 (nDCG@10, qrels v4.4 low).
-RAG Engine 이 가져온 글 중 등급이 없는 것은 0점이라 처음 나오는 수치는 **하한**이다(`judged@10` 확인).
-`eval/out/grading/batch_*.jsonl` 을 techblog-rag 의 `cross_grade.py` 로 교차 채점해 qrels 를 올린 뒤 다시 비교한다.
+### 1) 검색 품질 비교 (116문항, qrels v4.4)
+
+| 설정 | nDCG@10 (low) | nDCG@10 (high) | 한→한 (`ko_ko`) | 교차 언어 (`cross_lang`) | `judged@10` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 자체: `orig\|rr` (Qwen3-Embedding-8B + Nemotron) | 0.740 | 0.746 | 0.774 | 0.722 | 1.00 |
+| 자체: `d2q_w0.5\|rr` (+ doc2query) | 0.757 | 0.765 | 0.783 | 0.744 | 1.00 |
+| RAG Engine (`rag`, 재정렬 없음) | 0.397 | 0.416 | 0.545 | 0.205 | 0.71 |
+| **RAG Engine + 랭킹 API (`rag\|rank`)** | **0.410** | **0.422** | **0.569** | **0.238** | 0.70 |
+
+- Vertex 랭킹 API 적용 시 `ko_ko`(+0.024)·`cross_lang`(+0.033) 모두 상승해 운영 MCP 서버에 `MCP_RERANK=true`를 적용했다.
+- 자체 파이프라인 대비 격차의 주원인은 전체 질문의 43%인 **교차 언어(`cross_lang`)에서 768차원 `text-multilingual-embedding-002`의 성능 저하**와 RAG Engine 신규 검색 결과의 미채점 0점 처리(`judged@10=0.70`, 미판정 583쌍은 `eval/out/grading/batch_*.jsonl`로 내보냄)다.
+
+### 2) 답변 품질 및 A2A 검증 효과 (20문항 라이브 E2E, 시드 20261208)
+
+| 지표 | 값 | 비고 |
+| --- | ---: | --- |
+| 초안 근거 일치율 → **최종 근거 일치율(검증 후)** | `0.975` → **`1.000`** | A2A 검증으로 근거 부족 문장 제거 후 100% 근거 일치 |
+| 초안 근거 없는 문장 → **최종 오류 잔존율(검증 후)** | `0.031` → **`0.000`** | 발췌 본문에 없는 주장(2.5%) 자동 필터링 |
+| 링크 오류율 | **`0.000`** | 검색 결과 외 허위 URL 인용 0건 |
+| 정답 글 인용률 (`gold_cited`) | **`0.950`** | 20문항 중 19문항에서 시드 정답 글 인용 |
+| 질문 적합도 (`0~2`) | **`2.0`** | 만점 |
+| 검증 실패 | `4` *(25초 구간)* | `VERIFY_TIMEOUT=45s` 상향 후 재실행 3문항 100% 성공 |
+
+- 순환 채점 점검용 블라인드 시트(`eval/out/answer_eval_audit.jsonl`, 99문장)를 함께 생성한다.
+
+### 3) 실배포 트러블슈팅 요약 (`docs/decisions.md` D-G12)
+
+1. **토크나이저 차이 조기 탐지 (`512/50` → `1024/64`)**: 10배치 가드로 첫 배치(799편)에서 10,373청크(전체 예상 12.5만 청크 > KNN 10만 한도)를 조기 감지해 문자 길이 기준 동등한 `1024/64`로 재설계, **36,728청크**로 안전 적재.
+2. **Vector Search 2.0 쓰기 `429` 쿼터 대응**: `qpm=1000`에서 발생한 쓰기 `429`를 `qpm=300` + 배치별 자동 재시도·쿨다운으로 해결해 **9,384편 `failed=0`** 달성.
+3. **최소 권한 IAM·API 실측 보완**: `vectorsearch.googleapis.com`, `discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`, RAG 결과 로그용 `roles/storage.objectCreator`, `agentplatform.preview.rag`의 `EmbeddingModelConfig` 시그니처 보완.
+4. **컨테이너 패키징·타임아웃 튜닝**: `.gcloudignore` 분리로 `posts_meta.json` Cloud Build 누락 차단, `agent` 이미지에 `mcp==2.3.0` 의존성 보강, 실측 로그 기반 `VERIFY_TIMEOUT=45s`·Cloud Run `timeout=150s` 적용.

@@ -1,4 +1,4 @@
-from techblog_agent.agent import INSTRUCTION, _IdToken, _local
+from techblog_agent.agent import INSTRUCTION, VERIFY_TIMEOUT, _IdToken, _local, limit_searches
 
 
 def test_local_detection_and_audience():
@@ -43,3 +43,13 @@ def test_verifier_agent_card(monkeypatch):
         card = c.get("/.well-known/agent-card.json").json()
     assert card["name"] == "verifier" and "근거" in card["description"]
     assert card["supportedInterfaces"][0]["url"].startswith("https://techblog-verifier-abc-uc.a.run.app")
+
+
+def test_search_loop_hard_cap():
+    import types
+    ctx = types.SimpleNamespace(state={})
+    assert limit_searches(None, {"query": "q1"}, ctx) is None
+    assert limit_searches(None, {"query": "q2"}, ctx) is None
+    blocked = limit_searches(None, {"query": "q3"}, ctx)
+    assert isinstance(blocked, dict) and "상한" in blocked["error"]
+    assert VERIFY_TIMEOUT >= 25.0

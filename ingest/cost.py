@@ -53,8 +53,9 @@ def docs_bytes_chars(docs_dir: Path, parts) -> tuple[int, int]:
     return b, c
 
 
-def est_chunks(chars: int) -> int:
-    return round(chars / CHARS_PER_CHUNK)
+def est_chunks(chars: int, overlap: int = 0, chunk_size: int = 512) -> int:
+    step_ratio = max(0.1, (chunk_size - overlap) / chunk_size)
+    return round(chars / (CHARS_PER_CHUNK * step_ratio))
 
 
 def search_reads(n_objects: int, returned: int = CHUNK_K) -> float:
@@ -67,21 +68,24 @@ def _krw(items: dict[str, float], p) -> dict:
     return {"items": items, "usd": usd, "krw": usd * p["USD_KRW"]}
 
 
-def estimate_import(docs_dir: Path, parts) -> dict:
+def estimate_import(docs_dir: Path, parts, overlap: int = 0, chunk_size: int = 512) -> dict:
     p = prices()
     size, chars = docs_bytes_chars(docs_dir, parts)
     if chars == 0:
         sys.exit(f"{docs_dir} 에 파일이 없다 (make prepare 먼저)")
-    n = est_chunks(chars)
-    gib = (size + n * EMBED_DIM * 4) / 2**30      # 본문 + float32 벡터 (메타데이터 제외)
+    n = est_chunks(chars, overlap=overlap, chunk_size=chunk_size)
+    embed_chars = round(chars * (chunk_size / max(1, chunk_size - overlap)))
+    scans = len(parts) + 1
+    gib = (size * (embed_chars / chars) + n * EMBED_DIM * 4) / 2**30      # 본문 + float32 벡터 (메타데이터 제외)
     items = {
-        "임베딩": chars / 1000 * p["PRICE_EMBED_PER_1K_CHARS_USD"],
+        "임베딩": embed_chars / 1000 * p["PRICE_EMBED_PER_1K_CHARS_USD"],
         "벡터 DB 쓰기": n / 1e5 * p["PRICE_VS_WRITE_PER_100K_USD"],
-        "청크 수 세기(스캔) 3회": 3 * search_reads(n, 0) / 1e5 * p["PRICE_VS_READ_PER_100K_USD"],
+        f"청크 수 세기(스캔) {scans}회": scans * search_reads(n, 0) / 1e5 * p["PRICE_VS_READ_PER_100K_USD"],
         "저장 1개월": gib * HOURS_PER_MONTH * p["PRICE_VS_STORAGE_GIB_HOUR_USD"],
     }
-    return {"단계": f"임베딩 적재 ({', '.join(parts)})",
-            "사용량": f"문서 {chars:,}자, 청크 약 {n:,}개(추정), 저장 약 {gib:.2f}GiB", **_krw(items, p)}
+    return {"단계": f"임베딩 적재 ({len(parts)}개 배치: {', '.join(parts)})",
+            "사용량": f"문서 {chars:,}자(임베딩 약 {embed_chars:,}자, {chunk_size}/{overlap}), 청크 약 {n:,}개(추정), 저장 약 {gib:.2f}GiB",
+            **_krw(items, p)}
 
 
 def estimate_eval(todo: dict[str, tuple[list[str], dict]], n_objects: int = 52_000) -> dict:
@@ -102,12 +106,12 @@ def estimate_eval(todo: dict[str, tuple[list[str], dict]], n_objects: int = 52_0
 # 질문 1회 비용 가정 (D-G11). 토큰은 실제 지시문·도구 응답 길이(문자 수)를 2자 = 1토큰으로 어림하고(한국어 기준, 영어 글은
 # 이보다 적다) ADK·도구 선언 오버헤드를 호출마다 400토큰으로 잡았다.
 #   초안 1회차: 지시문 488자 + 질문 평균 119자          -> 입력 약 700,  출력 50 (검색 호출)
-#   초안 2회차: + 검색 결과 5글 x 발췌 1,200자 = 6,925자 -> 입력 약 4,200, 출력 300 (초안)
-#   검증:      지시문 766자 + 출력 형식 627자 + 질문·문장 약 720자 + 근거 약 6,750자 -> 입력 약 4,700, 출력 300
-#   보통(검색 1번): 입력 9,600 / 출력 650.  많을 때(검색 2번, 초안 3회차 입력 약 7,700 추가): 입력 17,300 / 출력 700
+#   초안 2회차: + 검색 결과 5글 x 발췌 1,500자 = 8,425자 -> 입력 약 4,950, 출력 300 (초안)
+#   검증:      지시문 766자 + 출력 형식 627자 + 질문·문장 약 720자 + 근거 약 8,250자 -> 입력 약 5,450, 출력 300
+#   보통(검색 1번): 입력 11,100 / 출력 650.  많을 때(검색 2번, 상한 2회 강제): 입력 19,800 / 출력 700
 ANSWER_SEARCHES_PER_Q = 1
-ANSWER_TOKENS_PER_Q = {"in": 9_600, "out": 650}
-ANSWER_TOKENS_PER_Q_MAX = {"in": 17_300, "out": 700, "searches": 2}
+ANSWER_TOKENS_PER_Q = {"in": 11_100, "out": 650}
+ANSWER_TOKENS_PER_Q_MAX = {"in": 19_800, "out": 700, "searches": 2}
 
 
 def per_question(tokens=None, searches=None, n_objects: int = 52_000) -> dict:
@@ -138,7 +142,7 @@ def confirm(est: dict, yes: bool):
     print(f"[예상 비용] {est['단계']}: {est['사용량']}")
     for k, v in est["items"].items():
         print(f"  - {k}: ${v:.4f} (₩{v * fx:,.0f})")
-    print(f"  합계 약 ${est['usd']:.2f} (약 ₩{est['krw']:,.0f}, 정가 기준·크레딧 차감 전). 월 크레딧 약 ₩13,436, aiplatform 상한 ₩10,000")
+    print(f"  합계 약 ${est['usd']:.2f} (약 ₩{est['krw']:,.0f}, 정가 기준·크레딧 차감 전). 월 크레딧 $10(약 ₩13,436), aiplatform 상한 ₩9,000")
     if not yes:
         sys.exit("확인 후 --yes 를 붙여 다시 실행 (make ... YES=--yes)")
 

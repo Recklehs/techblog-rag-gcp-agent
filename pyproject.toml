@@ -17,7 +17,8 @@ mcp = [
 ]
 agent = [                                # 답변 에이전트, 근거 검증 에이전트
     "google-adk[a2a]==2.16.0",           # a2a: to_a2a(), RemoteA2aAgent (D-G11)
-    "google-auth==2.63.3",
+    "mcp==2.3.0",                        # McpToolset (streamable HTTP MCP 클라이언트)
+    "google-auth[requests]==2.63.3",     # Cloud Run 간 OIDC ID 토큰 발급
     "uvicorn==0.56.0",
 ]
 web = [                                  # 화면 + 로그인 + 횟수 (D-G10)

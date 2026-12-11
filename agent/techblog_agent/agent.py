@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 MODEL = os.environ.get("AGENT_MODEL", "gemini-3.8-flash")
 MCP_URL = os.environ.get("MCP_URL", "http://127.0.0.1:8080/mcp")
 VERIFIER_URL = os.environ.get("VERIFIER_URL", "http://127.0.0.1:8090").rstrip("/")
-VERIFY_TIMEOUT = float(os.environ.get("VERIFY_TIMEOUT", "15"))
+VERIFY_TIMEOUT = float(os.environ.get("VERIFY_TIMEOUT", "25"))
+MAX_SEARCH_CALLS = int(os.environ.get("MAX_SEARCH_CALLS", "2"))
 TOKEN_TTL = 45 * 60   # Google ID 토큰 수명은 1시간. 여유를 두고 새로 받는다.
 NOT_FOUND = "말뭉치에서 근거로 확인된 비슷한 사례를 찾지 못했습니다."
 
@@ -65,6 +66,8 @@ class _IdToken:
         self._token, self._exp = None, 0.0
 
     def get(self) -> str:
+        if os.environ.get("ID_TOKEN"):
+            return os.environ["ID_TOKEN"]
         if time.time() > self._exp:
             import google.auth.transport.requests
             import google.oauth2.id_token
@@ -101,6 +104,15 @@ def find_posts(obj) -> list[dict]:
     if isinstance(obj, list):
         return [p for v in obj for p in find_posts(v)]
     return []
+
+
+def limit_searches(tool, args, tool_context):
+    """before_tool_callback: 지시문을 어긴 무한 재검색 과금 루프를 코드 수준에서 막는다."""
+    n = int(tool_context.state.get("search_calls") or 0)
+    if n >= MAX_SEARCH_CALLS:
+        return {"error": f"검색 횟수 상한({MAX_SEARCH_CALLS}회)에 도달했습니다. 이미 찾은 검색 결과만 근거로 답을 작성하세요."}
+    tool_context.state["search_calls"] = n + 1
+    return None
 
 
 def keep_evidence(tool, args, tool_context, tool_response):
@@ -182,13 +194,30 @@ def build_verifier_request(ctx: InvocationContext, _name, converter):
     return [part], None
 
 
+async def _warmup_verifier(url: str):
+    """drafter 가 검색·초안을 쓰는 동안 verifier 컨테이너를 미리 깨워 직렬 콜드 스타트를 숨긴다."""
+    if _local(url):
+        return
+    try:
+        auth = _HttpxIdTokenAuth(_IdToken(url))
+        async with httpx.AsyncClient(auth=auth, timeout=10.0) as c:
+            await c.get(f"{url}/.well-known/agent-card.json")
+    except Exception:
+        pass
+
+
 class AnswerPipeline(BaseAgent):
     """drafter → verifier(A2A, 시간 제한) → finalize. 검증기 장애가 답변을 막지 않는다."""
 
     async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
         drafter, verifier = self.sub_agents
-        async for ev in drafter.run_async(ctx):
-            yield ev
+        warm = asyncio.create_task(_warmup_verifier(VERIFIER_URL))
+        try:
+            async for ev in drafter.run_async(ctx):
+                yield ev
+        finally:
+            if not warm.done():
+                warm.cancel()
         sentences = split_sentences(ctx.session.state.get("draft", ""))
         evidence = ctx.session.state.get("evidence") or {}
         verdict = None
@@ -218,7 +247,7 @@ def build_root_agent() -> AnswerPipeline:
     )
     drafter = LlmAgent(name="drafter", model=MODEL, description="기술 블로그 사례를 검색해 근거 달린 초안을 쓴다",
                        instruction=INSTRUCTION, tools=[search_tools], output_key="draft",
-                       after_tool_callback=keep_evidence)
+                       before_tool_callback=limit_searches, after_tool_callback=keep_evidence)
     client = None if _local(VERIFIER_URL) else httpx.AsyncClient(auth=_HttpxIdTokenAuth(_IdToken(VERIFIER_URL)),
                                                                  timeout=VERIFY_TIMEOUT)
     verifier = RemoteA2aAgent(name="verifier", agent_card=f"{VERIFIER_URL}/.well-known/agent-card.json",

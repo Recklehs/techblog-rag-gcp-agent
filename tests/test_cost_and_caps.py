@@ -35,18 +35,24 @@ def test_confirm_requires_yes(capsys):
 def test_estimate_import_items(tmp_path, monkeypatch):
     for k in list(cost.DEFAULTS):
         monkeypatch.delenv(k, raising=False)
-    (tmp_path / "v1").mkdir()
-    (tmp_path / "v1" / "a.txt").write_text("a" * 1_673_000)
-    e = cost.estimate_import(tmp_path, ["v1"])
+    (tmp_path / "v1_00").mkdir()
+    (tmp_path / "v1_00" / "a.txt").write_text("a" * 1_673_000)
+    e = cost.estimate_import(tmp_path, ["v1_00"], overlap=0)
     assert "청크 약 1,000개" in e["사용량"]
     assert e["items"]["임베딩"] == pytest.approx(1673 * 0.000025)
     assert e["items"]["벡터 DB 쓰기"] == pytest.approx(1000 / 1e5 * 0.18)
-    assert set(e["items"]) == {"임베딩", "벡터 DB 쓰기", "청크 수 세기(스캔) 3회", "저장 1개월"}
+    assert set(e["items"]) == {"임베딩", "벡터 DB 쓰기", "청크 수 세기(스캔) 2회", "저장 1개월"}
+
+    e_ov = cost.estimate_import(tmp_path, ["v1_00"], overlap=50, chunk_size=512)
+    assert e_ov["items"]["임베딩"] > e["items"]["임베딩"]
+    assert e_ov["items"]["벡터 DB 쓰기"] > e["items"]["벡터 DB 쓰기"]
 
 
-def test_spend_cap_bodies_follow_api_rules():
-    bodies = [caps.cap_body("techblog-rag-agent", *c) for c in caps.CAPS]
-    assert [b["amount"]["specifiedAmount"]["units"] for b in bodies] == ["10000", "3000"]
+def test_spend_cap_bodies_follow_api_rules(monkeypatch):
+    monkeypatch.delenv("CAP_AIPLATFORM_KRW", raising=False)
+    monkeypatch.delenv("CAP_RUN_KRW", raising=False)
+    bodies = [caps.cap_body("techblog-rag-agent", *c) for c in caps.default_caps()]
+    assert [b["amount"]["specifiedAmount"]["units"] for b in bodies] == ["9000", "1500"]
     assert [b["budgetFilter"]["services"] for b in bodies] == [["services/C7E2-9256-1C43"], ["services/152E-C115-5142"]]
     for b in bodies:
         f = b["budgetFilter"]
@@ -57,4 +63,4 @@ def test_spend_cap_bodies_follow_api_rules():
         assert b["notificationsRule"] == {"enableProjectLevelRecipients": True}
         assert b["spendCap"] == {"inputState": "CONFIGURED"}
         assert b["amount"]["specifiedAmount"]["currencyCode"] == "KRW"
-    assert sum(c[2] for c in caps.CAPS) <= 13_000
+    assert sum(c[2] for c in caps.default_caps()) <= 11_000

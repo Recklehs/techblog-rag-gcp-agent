@@ -160,3 +160,18 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 - 서비스끼리 주소를 `https://techblog-<이름>-<프로젝트 번호>.<리전>.run.app` 규칙으로 넘긴다(Terraform 순환 참조를 피하려고). 이 주소를 ID 토큰 audience 로 받는지는 배포 뒤 확인한다. 안 되면 2단계 apply 로 실제 `uri` 를 넘긴다.
 - 검증기의 `output_schema` JSON 이 A2A 를 지나 텍스트로 그대로 오는지는 실제 Gemini 로 확인하지 않았다(가짜 검증기로만). `parse_verdict` 는 코드 블록·앞뒤 문장이 섞여도 JSON 을 찾는다.
 - 토큰 수는 어림값이다. 배포 뒤 Cloud Logging/ADK 이벤트의 usage_metadata 로 실제 값을 확인한다.
+
+## D-G12. 배포 전 아키텍처 점검 보완 (2026-12-10)
+
+**결정**
+1. **Vertex 랭킹 API & Serverless 벡터 DB 권한/API**: `vectorsearch.googleapis.com`(Serverless Vector Search 2.0 컬렉션 생성 필수)과 `discoveryengine.googleapis.com` 활성화 + `mcp` 서비스 계정에 `roles/discoveryengine.viewer`(`discoveryengine.rankingConfigs.rank`) 추가.
+2. **콜드 스타트 완화**: 4개 Cloud Run 모두 `min_instance_count=0` 을 유지하면서 `startup_cpu_boost=true` 및 타임아웃 `120s` 적용, `/api/me` 로그인 시 `agent` 선제 warm-up, `drafter` 실행 중 `verifier` 병렬 warm-up, `VERIFY_TIMEOUT` `15s → 25s` 상향.
+3. **Cloud Build 번들링**: `.gitignore` 에 있는 `mcp_server/posts_meta.json` 이 `gcloud builds submit` 에서 빠지지 않도록 `.gcloudignore` 를 별도로 분리(`!mcp_server/posts_meta.json`).
+4. **적재 배치·청킹·발췌**: `prepare_docs.py` 가 약 1,000개 단위 10개 배치 폴더(`v1_00..08`, `addon`)로 분할해 폴더 URI 단위로 가져오며 배치마다 9만 청크 한도를 점검. 청크 겹침 `0 → 50토큰`(예상 약 5.8만 청크), MCP 발췌 `1,200 → 1,500자` 확대.
+5. **비용·UX·평가 보완**: `drafter` 에 `before_tool_callback` 으로 검색 최대 2회 하드 캡 적용, Spend Cap 합계를 `₩10,500`(Vertex `₩9,000` + Run `₩1,500`, `spend_caps.py update` 추가)으로 낮춰 $10 크레딧 내 $2+ 집계 지연 버퍼 확보, 502 장애 시 일일 쿼터 트랜잭션 복구(`release`), 비로그인 샘플 미리보기(`/api/samples`) 추가, `answer_eval.py` 에 초안 vs 검증 후 최종안 분리 집계 및 블라인드 검수 시트(`answer_eval_audit.jsonl`) 내보내기 추가.
+6. **실배포 중 발견·반영한 운영 트러블슈팅 (2026-12-10 실측)**:
+   - `512/50` 첫 배치(799편) 시험 적재에서 RAG Engine 토크나이저의 한국어 분할이 Qwen3 대비 약 2배 촘촘해(10,373청크, 전체 예상 ~12.5만 청크) KNN 10만 한도를 초과한다는 점을 10배치 가드로 조기 감지($0.22 시점 차단) → 문자 길이 기준 동등한 **`1024토큰 / 겹침 64토큰`** 으로 재설계해 **9,384편 전량 36,728청크(`failed=0`, 인덱스 없음)** 로 적재 완료.
+   - Vector Search 2.0 쓰기 `429 Resource has been exhausted` 대응으로 `qpm=1000 → 300` 하향 + 배치별 최대 3회 자동 재시도·쿨다운 및 `import_result_sink` 용 `roles/storage.objectCreator` 권한 추가.
+   - `agentplatform.preview.rag.create_corpus` 의 `EmbeddingModelConfig(publisher_model=...)` 시그니처 보완, `cleanup.py` 컬렉션 삭제 시 `?force=true` 추가, `agent` 의존성 그룹에 `mcp==2.3.0` 보강.
+   - 라이브 20문항 평가 중 `gemini-3.8-flash` 다문장 검증의 `TimeoutError` 를 확인해 `VERIFY_TIMEOUT` 을 `25s → 45s`, `AGENT_TIMEOUT` 을 `140s`, Cloud Run `timeout` 을 `150s` 로 상향(상향 후 재실행 3문항 100% 검증 성공).
+   - `eval/compare.py` 결과(`rag|rank` nDCG@10 `0.410` > `rag` `0.397`)에 따라 운영 `MCP_RERANK=true` 적용, `eval/answer_eval.py` 실제 검증 완료 결과(`#82`, `#46`)를 `web/static/samples.json` 에 반영.

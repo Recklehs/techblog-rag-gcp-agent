@@ -5,8 +5,8 @@
             Serverless 는 Preview, us-central1 전용, 벡터 DB 는 RAG 관리 Vector Search 2.0.
   create    다국어 임베딩 모델 + RAG 관리 Vector Search 2.0 으로 코퍼스를 만든다. Serverless 가 아니면 거부한다.
             출력된 이름을 config.env 의 RAG_CORPUS 에 넣는다.
-  import    gs://$BUCKET/docs/{v1,addon}/ 을 512토큰·겹침 0 으로 가져온다(D-G08, 기존 예비안 s512o0 과 같은 크기).
-            부분마다 끝나면 컬렉션의 청크(데이터 객체) 수를 세고, 90,000 을 넘으면 남은 부분을 가져오지 않고 멈춘다.
+  import    gs://$BUCKET/docs/{v1_00..v1_08,addon}/ 을 1024토큰·겹침 64토큰 으로 가져온다(D-G08, D-G12).
+            약 1,000개 단위 10개 배치 폴더마다 끝나면 컬렉션의 청크(데이터 객체) 수를 세고, 90,000 을 넘으면 즉시 멈춘다.
             인덱스 없는 KNN 은 100,000 객체까지만 되고, 인덱스는 존재하는 동안 계속 과금되기 때문이다(인덱스는 만들지 않는다).
             결과 요약은 gs://$BUCKET/import_results/ 에 남긴다(같은 경로가 이미 있으면 실패하므로 시각을 붙인다).
   status    모드, 코퍼스 목록, 코퍼스의 파일 수, 컬렉션 청크 수, 인덱스 유무.
@@ -22,12 +22,23 @@ import time
 from pathlib import Path
 
 REGION = os.environ.get("REGION", "us-central1")
-DISPLAY_NAME = "techblog-v2-s512o0"
-DISPLAY_NAMES = (DISPLAY_NAME, "techblog-v2-s256o0")   # cleanup 이 찾는 이름 (예전 256 설정 포함)
-CHUNK_SIZE, CHUNK_OVERLAP = 512, 0   # 256 이면 약 10만 청크 -> KNN 한도(10만) 초과 위험 (D-G08)
-PARTS = ("v1", "addon")
+CHUNK_SIZE = int(os.environ.get("CHUNK_SIZE", "1024"))
+CHUNK_OVERLAP = int(os.environ.get("CHUNK_OVERLAP", "64"))  # RAG Engine 토크나이저 실측(~1.5자/토큰) 반영: 약 6만 청크(KNN 10만 한도 내 여유)
+DISPLAY_NAME = f"techblog-v2-s{CHUNK_SIZE}o{CHUNK_OVERLAP}"
+DISPLAY_NAMES = (DISPLAY_NAME, "techblog-v2-s1024o64", "techblog-v2-s512o50", "techblog-v2-s512o0", "techblog-v2-s256o0")
+PARTS = tuple(f"v1_{i:02d}" for i in range(9)) + ("addon",)
 EXPECTED_FILES = 9384
 DOCS_DIR = Path(__file__).resolve().parents[1] / "build" / "docs"
+
+
+def default_parts(docs_dir: Path = DOCS_DIR) -> list[str]:
+    """build/docs 아래에 준비된 배치 폴더 목록을 정렬해 돌려준다(v1_* 먼저, addon 마지막)."""
+    if docs_dir.exists():
+        dirs = sorted(d.name for d in docs_dir.iterdir() if d.is_dir() and any(d.glob("*.txt")))
+        if dirs:
+            v1s = [d for d in dirs if d != "addon"]
+            return v1s + (["addon"] if "addon" in dirs else [])
+    return list(PARTS)
 
 
 def env(name: str) -> str:
@@ -101,8 +112,7 @@ def cmd_create(_):
         description=f"techblog-rag corpus v2 (9,384 posts), chunk {CHUNK_SIZE}/{CHUNK_OVERLAP}, {model}",
         backend_config=rag.RagVectorDbConfig(
             vector_db=rag.RagManagedVertexVectorSearch(),   # Serverless 기본값이지만 명시한다
-            rag_embedding_model_config=rag.RagEmbeddingModelConfig(
-                vertex_prediction_endpoint=rag.VertexPredictionEndpoint(publisher_model=model))),
+            rag_embedding_model_config=rag.EmbeddingModelConfig(publisher_model=model)),
     )
     print(f"만듦: {corpus.name}\n컬렉션: {corpus_collection(corpus.name)} (인덱스 없음, 만들지 않는다)"
           f"\n-> config.env 에 RAG_CORPUS={corpus.name}")
@@ -110,7 +120,8 @@ def cmd_create(_):
 
 def cmd_import(a):
     from ingest.cost import confirm, estimate_import
-    confirm(estimate_import(DOCS_DIR, a.parts), a.yes)   # --yes 없으면 여기서 끝 (클라우드 호출 전)
+    parts = a.parts or default_parts(DOCS_DIR)
+    confirm(estimate_import(DOCS_DIR, parts, overlap=CHUNK_OVERLAP, chunk_size=CHUNK_SIZE), a.yes)
     from agentplatform import rag
     from ingest import vectorsearch as vs
     corpus, bucket = env("RAG_CORPUS"), env("BUCKET")
@@ -118,24 +129,42 @@ def cmd_import(a):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     if msg := vs.check_chunk_limit(n := vs.count_objects(collection, s)):
         sys.exit(f"시작 전 {msg}")
-    print(f"시작 전 청크 {n:,}개")
-    for part in a.parts:
-        t = time.time()
-        res = rag.import_files(
-            corpus_name=corpus,
-            paths=[f"gs://{bucket}/docs/{part}/"],
-            transformation_config=rag.TransformationConfig(
-                chunking_config=rag.ChunkingConfig(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)),
-            max_embedding_requests_per_min=a.qpm,
-            import_result_sink=f"gs://{bucket}/import_results/{stamp}-{part}.ndjson",
-            timeout=a.timeout,
-        )
-        print(f"[{part}] imported={res.imported_rag_files_count} failed={res.failed_rag_files_count} "
-              f"skipped={res.skipped_rag_files_count} ({time.time() - t:.0f}s)")
+    print(f"시작 전 청크 {n:,}개 (대상 배치 {len(parts)}개: {', '.join(parts)})")
+    max_retries = getattr(a, "retries", 3)
+    cooldown = getattr(a, "cooldown", 15)
+    for idx_p, part in enumerate(parts):
+        for attempt in range(1, max_retries + 1):
+            t = time.time()
+            try:
+                res = rag.import_files(
+                    corpus_name=corpus,
+                    paths=[f"gs://{bucket}/docs/{part}/"],
+                    transformation_config=rag.TransformationConfig(
+                        chunking_config=rag.ChunkingConfig(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)),
+                    max_embedding_requests_per_min=a.qpm,
+                    import_result_sink=f"gs://{bucket}/import_results/{stamp}-{part}-r{attempt}.ndjson",
+                    timeout=a.timeout,
+                )
+            except Exception as e:  # noqa: BLE001  일시적 500/429 는 쿨다운 후 재시도
+                if attempt >= max_retries:
+                    raise
+                wait = 30 * attempt
+                print(f"[{part}] 시도 {attempt}/{max_retries} 오류({type(e).__name__}): {wait}초 뒤 재시도", flush=True)
+                time.sleep(wait)
+                continue
+            print(f"[{part}] (시도 {attempt}) imported={res.imported_rag_files_count} failed={res.failed_rag_files_count} "
+                  f"skipped={res.skipped_rag_files_count} ({time.time() - t:.0f}s)", flush=True)
+            if res.failed_rag_files_count == 0 or attempt >= max_retries:
+                break
+            wait = 30 * attempt
+            print(f"[{part}] 실패 {res.failed_rag_files_count}건 재시도 대기 {wait}초...", flush=True)
+            time.sleep(wait)
         n = vs.count_objects(collection, s)
-        print(f"[{part}] 컬렉션 청크(데이터 객체) {n:,}개 (한도 {vs.CHUNK_LIMIT:,}, KNN 상한 {vs.KNN_LIMIT:,})")
+        print(f"[{part}] 컬렉션 청크(데이터 객체) {n:,}개 (한도 {vs.CHUNK_LIMIT:,}, KNN 상한 {vs.KNN_LIMIT:,})", flush=True)
         if msg := vs.check_chunk_limit(n):
             sys.exit(f"[{part}] 뒤 {msg}")
+        if cooldown > 0 and idx_p + 1 < len(parts):
+            time.sleep(cooldown)
 
 
 def cmd_status(_):
@@ -163,8 +192,10 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("mode"); sub.add_parser("create"); sub.add_parser("status")
     i = sub.add_parser("import")
-    i.add_argument("--parts", nargs="+", default=list(PARTS), choices=PARTS)
-    i.add_argument("--qpm", type=int, default=1000, help="임베딩 요청 분당 상한 (기본값 1,000 은 문서 기본값)")
+    i.add_argument("--parts", nargs="+", default=None, help="가져올 하위 폴더 목록 (비우면 build/docs 배치 폴더 전체)")
+    i.add_argument("--qpm", type=int, default=300, help="임베딩 요청 분당 상한 (Vector Search 2.0 쓰기 429 방어용 기본 300)")
+    i.add_argument("--retries", type=int, default=3, help="배치별 실패·500 오류 시 최대 재시도 횟수")
+    i.add_argument("--cooldown", type=int, default=15, help="배치 간 대기(초)")
     i.add_argument("--timeout", type=int, default=3600)
     i.add_argument("--yes", action="store_true", help="예상 비용을 보고 실행 (없으면 예상치만 출력)")
     q = sub.add_parser("query")

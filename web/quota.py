@@ -64,6 +64,15 @@ class MemoryQuota:
                 self._n[a] = self._n.get(a, 0) + 1
             return r
 
+    def release(self, sub: str) -> None:
+        """백엔드 장애(502) 시 방금 차감한 1회를 복구한다."""
+        u, a = self._keys(sub)
+        with self._lock:
+            if self._n.get(u, 0) > 0:
+                self._n[u] -= 1
+            if self._n.get(a, 0) > 0:
+                self._n[a] -= 1
+
 
 class FirestoreQuota:
     def __init__(self, user_limit: int, all_limit: int, client=None):
@@ -94,6 +103,21 @@ class FirestoreQuota:
             return r
 
         return run(self.db.transaction())
+
+    def release(self, sub: str) -> None:
+        """백엔드 장애(502) 시 방금 차감한 1회를 트랜잭션으로 복구한다."""
+        u_ref, a_ref = self._refs(sub)
+
+        @self._firestore.transactional
+        def run(tx):
+            u, a = u_ref.get(transaction=tx), a_ref.get(transaction=tx)
+            un, an = (u.get("n") if u.exists else 0), (a.get("n") if a.exists else 0)
+            if un > 0:
+                tx.set(u_ref, {"n": un - 1})
+            if an > 0:
+                tx.set(a_ref, {"n": an - 1})
+
+        run(self.db.transaction())
 
 
 def from_env():

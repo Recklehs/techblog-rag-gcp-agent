@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 CHUNK_K = 50          # 1단계 청크 수 (기준선 리랭커 깊이 50 과 맞춤)
-EXCERPT_CHARS = 1200   # 답변 에이전트 근거 + 검증 에이전트 판정 재료 (D-G11). 512토큰 청크 대부분이 들어간다
+EXCERPT_CHARS = 1500   # 답변 에이전트 근거 + 검증 에이전트 판정 재료 (D-G11). 512토큰 청크 끝부분 잘림 방지
 META_PATH = Path(os.environ.get("POSTS_META", Path(__file__).with_name("posts_meta.json")))
 _PID = re.compile(r"/([0-9a-f]{16})\.txt$")
 

@@ -93,8 +93,8 @@ variable "billing_account" {
 
 variable "budget_amount" {
   type        = number
-  default     = 13000
-  description = "월 예산 (budget_currency 단위, 정수). 기본: Google Developer Program 월 크레딧 약 ₩13,436 안쪽"
+  default     = 12000
+  description = "월 알림 예산 (budget_currency 단위, 정수). 기본: Google Developer Program 월 크레딧($10 ≈ ₩13,436) 안쪽 버퍼"
 }
 
 variable "budget_currency" {
@@ -107,4 +107,10 @@ variable "model_location" {
   type        = string
   default     = "global"
   description = "Gemini 호출 위치. 최신 모델은 global 엔드포인트에 먼저 나오는 경우가 많다. us-central1 에서 되는지 확인되면 바꿔도 된다"
+}
+
+variable "eval_invoker_member" {
+  type        = string
+  default     = ""
+  description = "로컬 평가(answer_eval) 주체에게 비공개 agent·verifier 의 run.invoker 를 줄 때 지정 (예: user:you@gmail.com). 프로젝트 Owner/Editor 면 비워도 됨"
 }

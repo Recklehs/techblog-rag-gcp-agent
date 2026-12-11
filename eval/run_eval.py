@@ -50,7 +50,16 @@ def main():
         for i, q in enumerate(Q):
             if str(i) in run:
                 continue
-            ctx = retrieve_contexts(q["q"], chunk_k=CHUNK_K, rerank=CONFIGS[name]["rerank"])
+            for attempt in range(1, 5):
+                try:
+                    ctx = retrieve_contexts(q["q"], chunk_k=CHUNK_K, rerank=CONFIGS[name]["rerank"])
+                    break
+                except Exception as e:
+                    if attempt == 4:
+                        raise
+                    wait = 5 * attempt
+                    print(f"[{name}] #{i} 시도 {attempt}/4 오류({type(e).__name__}), {wait}초 뒤 재시도", flush=True)
+                    time.sleep(wait)
             order[check_order(ctx)] += 1
             posts = group_by_post(ctx, k=10)
             run[str(i)] = {"posts": [p["post_id"] for p in posts],

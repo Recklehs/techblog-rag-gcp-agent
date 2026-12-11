@@ -1,0 +1,20 @@
+# Cloud Build 업로드 제외 목록 (.gitignore 와 분리해 mcp_server/posts_meta.json 이 이미지에 들어가도록 보장)
+.git/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.env
+build/
+eval/out/
+*.jsonl
+*.npy
+*.parquet
+infra/
+tests/
+docs/
+*.tfstate
+*.tfstate.*
+*.tfplan
+!mcp_server/posts_meta.json

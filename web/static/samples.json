@@ -1,0 +1,124 @@
+[
+  {
+    "question": "MySQL에서 생성·수정 시각 같은 날짜/시간 컬럼을 어떤 타입으로 저장해야 할지 고민이에요. 타입마다 저장 범위나 타임존 처리 방식이 다르다는데 어떤 기준으로 골라야 하나요?",
+    "answer": "- DATETIME은 '1000-01-01 00:00:00'부터 '9999-12-31 23:59:59'까지 넓은 기간의 날짜와 시간을 저장할 수 있습니다. [planetscale] Datetimes versus timestamps in MySQL(https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql)\n- TIMESTAMP는 '1970-01-01 00:00:00'부터 '2038-01-19 03:14:17'까지의 범위만 저장 가능합니다. [planetscale] Datetimes versus timestamps in MySQL(https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql)\n- TIMESTAMP 컬럼은 내부적으로 32비트 정수로 저장되어 허용 범위를 초과하면 오버플로가 발생해 값이 초기화되는 Y2K38 한계가 존재합니다. [kakao] MySQL DATETIME, TIMESTAMP 데이터 타입에 대한 분석(https://tech.kakao.com/posts/778)",
+    "sentences": [
+      {
+        "text": "MySQL에서 날짜/시간 컬럼을 선택할 때는 데이터가 표현해야 하는 기간 범위(2038년 문제)와 타임존 처리 방식, 소수점 초 단위 정밀도를 기준으로 결정해야 합니다.",
+        "verdict": "insufficient",
+        "reason": "근거 발췌에는 저장 기간 범위(2038년 문제)만 나와 있고 타임존 처리 방식이나 소수점 초 단위 정밀도에 대한 내용은 없습니다.",
+        "kept": false
+      },
+      {
+        "text": "- DATETIME은 '1000-01-01 00:00:00'부터 '9999-12-31 23:59:59'까지 넓은 기간의 날짜와 시간을 저장할 수 있습니다. [planetscale] Datetimes versus timestamps in MySQL(https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql)",
+        "verdict": "supported",
+        "reason": "인용한 PlanetScale 글 발췌의 표에 DATETIME의 최소/최대 범위가 일치하게 기재되어 있습니다.",
+        "kept": true
+      },
+      {
+        "text": "- TIMESTAMP는 '1970-01-01 00:00:00'부터 '2038-01-19 03:14:17'까지의 범위만 저장 가능합니다. [planetscale] Datetimes versus timestamps in MySQL(https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql)",
+        "verdict": "supported",
+        "reason": "인용한 PlanetScale 글 발췌의 표에 TIMESTAMP의 최소/최대 범위가 일치하게 기재되어 있습니다.",
+        "kept": true
+      },
+      {
+        "text": "- TIMESTAMP 컬럼은 내부적으로 32비트 정수로 저장되어 허용 범위를 초과하면 오버플로가 발생해 값이 초기화되는 Y2K38 한계가 존재합니다. [kakao] MySQL DATETIME, TIMESTAMP 데이터 타입에 대한 분석(https://tech.kakao.com/posts/778)",
+        "verdict": "supported",
+        "reason": "인용한 카카오 기술 블로그 발췌에 TIMESTAMP가 32비트 정수로 저장되며 초과 시 오버플로로 초기화되는 Y2K38 이슈가 설명되어 있습니다.",
+        "kept": true
+      },
+      {
+        "text": "- DATETIME 및 TIMESTAMP는 fsp(Fraction Seconds Precision)를 통해 최대 6자리(마이크로초)까지 정밀도를 지정하여 소수부 크기를 조절할 수 있습니다. [kakao] MySQL DATETIME, TIMESTAMP 데이터 타입에 대한 분석(https://tech.kakao.com/posts/778)",
+        "verdict": "insufficient",
+        "reason": "인용한 카카오 기술 블로그 발췌에 fsp(Fraction Seconds Precision)나 마이크로초 정밀도에 관한 내용이 없습니다.",
+        "kept": false
+      },
+      {
+        "text": "- 서버와 커넥션의 타임존이 UTC로 일관되게 설정되지 않은 환경에서는 데이터베이스에 넣은 값과 꺼낸 값이 달라질 수 있습니다. [planetscale] Datetimes versus timestamps in MySQL(https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql)",
+        "verdict": "insufficient",
+        "reason": "인용한 PlanetScale 글 발췌에 서버 및 커넥션 타임존 설정에 따른 값 변경 관련 내용이 없습니다.",
+        "kept": false
+      }
+    ],
+    "sources": [
+      {
+        "company": "planetscale",
+        "title": "Datetimes versus timestamps in MySQL",
+        "url": "https://planetscale.com/blog/datetimes-vs-timestamps-in-mysql",
+        "lang": "en"
+      },
+      {
+        "company": "kakao",
+        "title": "MySQL DATETIME, TIMESTAMP 데이터 타입에 대한 분석",
+        "url": "https://tech.kakao.com/posts/778",
+        "lang": "ko"
+      }
+    ],
+    "verified": true,
+    "relevance": 2
+  },
+  {
+    "question": "커스텀 포크까지 해서 쓰던 오래된 Rails 버전을 최신 메이저 버전으로 올려야 합니다. 대규모 모놀리스에서 프레임워크 업그레이드를 빠르고 안전하게 진행하는 방법이 궁금합니다.",
+    "answer": "대규모 모놀리스의 레거시 프레임워크 업그레이드는 사전 의존성 정리, 듀얼 Gemfile을 통한 호환성 검증, 업스트림 직접 기여, 지속적인 버전 범프 전략을 통해 안전하고 빠르게 진행할 수 있습니다.\n- GitHub은 커스텀 포크에서 공식 릴리스 버전으로 전환하는 과정에서 두 개의 Gemfile을 유지하여 차기 버전과의 호환성을 단계적으로 확보했습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- GitHub은 프레임워크 업스트림에 직접 100개 이상의 PR을 제출해 버그와 성능 문제를 사전에 해결하며 프로덕션 배포 안정성을 높였습니다. [github] Running GitHub on Rails 6.0(https://github.blog/engineering/engineering-principles/running-github-on-rails-6-0/)\n- Shopify는 프레임워크 업그레이드 준비 단계에서 폐기 예정(deprecated)된 기능을 코드베이스에서 제거하고 의존 중인 수백 개 Gem의 지원 여부를 먼저 정비했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- Shopify는 1년 단위의 대규모 업그레이드 대신 업스트림 최신 커밋을 주 단위로 주기적으로 반영하여 코드 변경량(diff)을 줄였습니다. [shopify] Living on the Edge of Rails(https://shopify.engineering/living-on-the-edge-of-rails)",
+    "sentences": [
+      {
+        "text": "대규모 모놀리스의 레거시 프레임워크 업그레이드는 사전 의존성 정리, 듀얼 Gemfile을 통한 호환성 검증, 업스트림 직접 기여, 지속적인 버전 범프 전략을 통해 안전하고 빠르게 진행할 수 있습니다.",
+        "verdict": "supported",
+        "reason": "인용된 문장들과 근거 발췌에 요약 내용이 모두 뒷받침된다.",
+        "kept": true
+      },
+      {
+        "text": "- GitHub은 커스텀 포크에서 공식 릴리스 버전으로 전환하는 과정에서 두 개의 Gemfile을 유지하여 차기 버전과의 호환성을 단계적으로 확보했습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
+        "verdict": "supported",
+        "reason": "GitHub이 커스텀 포크에서 안정 버전으로 마이그레이션하며 차기 릴리스와의 호환성을 위해 두 개의 Gemfile을 유지했다는 내용이 발췌에 있다.",
+        "kept": true
+      },
+      {
+        "text": "- GitHub은 프레임워크 업스트림에 직접 100개 이상의 PR을 제출해 버그와 성능 문제를 사전에 해결하며 프로덕션 배포 안정성을 높였습니다. [github] Running GitHub on Rails 6.0(https://github.blog/engineering/engineering-principles/running-github-on-rails-6-0/)",
+        "verdict": "supported",
+        "reason": "GitHub 엔지니어들이 프레임워크 6.0 업스트림에 100개 이상의 PR을 보내 버그 수정과 성능 향상 등을 수행했다는 내용이 발췌에 명시되어 있다.",
+        "kept": true
+      },
+      {
+        "text": "- Shopify는 프레임워크 업그레이드 준비 단계에서 폐기 예정(deprecated)된 기능을 코드베이스에서 제거하고 의존 중인 수백 개 Gem의 지원 여부를 먼저 정비했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
+        "verdict": "supported",
+        "reason": "Shopify가 폐기 예정 기능을 제거하고 370개에 달하는 의존성 Gem들의 지원 여부를 먼저 정비했다는 내용이 발췌에 적혀 있다.",
+        "kept": true
+      },
+      {
+        "text": "- Shopify는 1년 단위의 대규모 업그레이드 대신 업스트림 최신 커밋을 주 단위로 주기적으로 반영하여 코드 변경량(diff)을 줄였습니다. [shopify] Living on the Edge of Rails(https://shopify.engineering/living-on-the-edge-of-rails)",
+        "verdict": "supported",
+        "reason": "매년 진행하는 대규모 업그레이드 대신 주 단위의 잦은 버전 범프를 통해 diff 크기를 줄였다는 내용이 발췌에 있다.",
+        "kept": true
+      }
+    ],
+    "sources": [
+      {
+        "company": "github",
+        "title": "Building GitHub with Ruby and Rails",
+        "url": "https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/",
+        "lang": "en"
+      },
+      {
+        "company": "github",
+        "title": "Running GitHub on Rails 6.0",
+        "url": "https://github.blog/engineering/engineering-principles/running-github-on-rails-6-0/",
+        "lang": "en"
+      },
+      {
+        "company": "shopify",
+        "title": "Upgrading Shopify to Rails 5",
+        "url": "https://shopify.engineering/upgrading-shopify-to-rails-5-0",
+        "lang": "en"
+      },
+      {
+        "company": "shopify",
+        "title": "Living on the Edge of Rails",
+        "url": "https://shopify.engineering/living-on-the-edge-of-rails",
+        "lang": "en"
+      }
+    ],
+    "verified": true,
+    "relevance": 2
+  }
+]

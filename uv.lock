@@ -1201,7 +1201,8 @@ source = { virtual = "." }
 [package.dev-dependencies]
 agent = [
     { name = "google-adk", extra = ["a2a"] },
-    { name = "google-auth" },
+    { name = "google-auth", extra = ["requests"] },
+    { name = "mcp" },
     { name = "uvicorn" },
 ]
 dev = [
@@ -1243,13 +1244,13 @@ web = [
 [package.metadata.requires-dev]
 agent = [
     { name = "google-adk", extras = ["a2a"], specifier = "==2.16.0" },
-    { name = "google-auth", specifier = "==2.63.3" },
+    { name = "google-auth", extras = ["requests"], specifier = "==2.63.3" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "uvicorn", specifier = "==0.56.0" },
 ]
 dev = [
     { name = "fastapi", specifier = "==0.165.2" },
     { name = "google-adk", extras = ["a2a"], specifier = "==2.16.0" },
-    { name = "google-auth", specifier = "==2.63.3" },
     { name = "google-auth", extras = ["requests"], specifier = "==2.63.3" },
     { name = "google-cloud-aiplatform", specifier = "==2.11.0" },
     { name = "google-cloud-firestore", specifier = "==2.34.2" },

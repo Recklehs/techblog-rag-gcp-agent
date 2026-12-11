@@ -1,10 +1,11 @@
 # 실행 순서는 README "실행 순서". 클라우드를 부르는 타깃에는 [클라우드] 표시.
 # 설정: cp config.env.example config.env 후 값 채우기.
 -include config.env
-export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL BILLING_ACCOUNT \
+export PROJECT_ID REGION BUCKET RAG_CORPUS EMBEDDING_MODEL AGENT_MODEL RANKER_MODEL MCP_RERANK BILLING_ACCOUNT \
+       CAP_AIPLATFORM_KRW CAP_RUN_KRW \
        PRICE_EMBED_PER_1K_CHARS_USD PRICE_RANK_PER_1K_QUERIES_USD PRICE_VS_STORAGE_GIB_HOUR_USD \
        PRICE_VS_READ_PER_100K_USD PRICE_VS_WRITE_PER_100K_USD USD_KRW \
-       PRICE_GEMINI_IN_PER_1M_USD PRICE_GEMINI_OUT_PER_1M_USD OAUTH_CLIENT_ID USER_DAILY_LIMIT GLOBAL_DAILY_LIMIT ALLOWED_EMAILS
+       PRICE_GEMINI_IN_PER_1M_USD PRICE_GEMINI_OUT_PER_1M_USD OAUTH_CLIENT_ID USER_DAILY_LIMIT GLOBAL_DAILY_LIMIT ALLOWED_EMAILS EVAL_INVOKER_MEMBER
 # 비용 큰 단계(caps, rag-import, eval-run, answer-eval): make rag-import YES=--yes (없으면 예상 비용만 출력)
 YES    ?=
 
@@ -17,7 +18,7 @@ build = gcloud builds submit --project $(PROJECT_ID) --region $(REGION) --config
 TFVARS  = -var project_id=$(PROJECT_ID) -var region=$(REGION) -var bucket_name=$(BUCKET) \
           -var billing_account=$(BILLING_ACCOUNT) -var budget_amount=$(BUDGET_AMOUNT) -var budget_currency=$(BUDGET_CURRENCY)
 
-.PHONY: budget caps caps-plan caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
+.PHONY: budget caps caps-plan caps-update caps-status setup test prepare tf-init tf-base upload rag-mode rag-create rag-grant rag-import rag-status rag-query \
         images deploy answer-eval eval-run eval-compare local-mcp local-verifier local-agent local-web cleanup cleanup-yes destroy check-env
 
 check-env:
@@ -41,9 +42,11 @@ budget: check-env     ## 0) 전체 알림 예산만 (₩13,000, 실제·예측 5
 	$(TF) apply $(TFVARS) -target=google_billing_budget.monthly
 caps-plan: check-env  ## 0) 지출 상한 예산 2개 내용 보기 (클라우드 호출 없음)
 	uv run python scripts/spend_caps.py plan
-caps: check-env       ## 0) 지출 상한: aiplatform ₩10,000, run ₩3,000 (tf-base 보다 먼저)
+caps: check-env       ## 0) 지출 상한: aiplatform ₩9,000, run ₩1,500 (tf-base 보다 먼저, $10 크레딧 내 ~$2 버퍼)
 	gcloud services enable billingbudgets.googleapis.com cloudresourcemanager.googleapis.com --project $(PROJECT_ID)
 	uv run python scripts/spend_caps.py create $(YES)
+caps-update: check-env ## 0) 이미 만든 지출 상한 금액을 현재 설정값(₩9,000 / ₩1,500)으로 조정
+	uv run python scripts/spend_caps.py update $(YES)
 caps-status: check-env
 	uv run python scripts/spend_caps.py status
 tf-base: check-env    ## 1) API, 버킷, Artifact Registry, 서비스 계정, 예산(billing_account 주면)
@@ -75,10 +78,11 @@ deploy: check-env     ## 9) Firestore + Cloud Run 4개 (make deploy TAG=<images 
 	$(TF) apply $(TFVARS) -var grant_rag_service_agent_bucket_read=true -var rag_corpus=$(RAG_CORPUS) \
 	  -var mcp_image=$(REG)/mcp:$(TAG) -var verifier_image=$(REG)/verifier:$(TAG) \
 	  -var agent_image=$(REG)/agent:$(TAG) -var web_image=$(REG)/web:$(TAG) \
-	  -var agent_model=$(AGENT_MODEL) -var oauth_client_id=$(OAUTH_CLIENT_ID) \
-	  -var user_daily_limit=$(USER_DAILY_LIMIT) -var global_daily_limit=$(GLOBAL_DAILY_LIMIT) -var allowed_emails="$(ALLOWED_EMAILS)"
-answer-eval: check-env ## 10) 답변 품질 20문항 (배포된 agent, 근거 검증 에이전트 판정) -> eval/out/answer_eval.md
-	AGENT_URL=$$($(TF) output -json service_urls | python3 -c 'import json,sys;print(json.load(sys.stdin)["agent"])') \
+	  -var agent_model=$(AGENT_MODEL) -var mcp_rerank=$(if $(MCP_RERANK),$(MCP_RERANK),false) -var oauth_client_id=$(OAUTH_CLIENT_ID) \
+	  -var user_daily_limit=$(USER_DAILY_LIMIT) -var global_daily_limit=$(GLOBAL_DAILY_LIMIT) \
+	  -var allowed_emails="$(ALLOWED_EMAILS)" -var eval_invoker_member="$(EVAL_INVOKER_MEMBER)"
+answer-eval: check-env ## 10) 답변 품질 20문항 (배포된 agent, 초안 vs 검증 후 최종안 비교) -> eval/out/answer_eval.md
+	AGENT_URL=$$($(TF) output -json service_urls | python3 -c 'import json,sys;print(json.load(sys.stdin).get("agent",""))') \
 	ID_TOKEN=$$(gcloud auth print-identity-token) uv run python -m eval.answer_eval $(YES)
 
 ## ---- 로컬에서 클라우드 리소스로 붙여 보기 [클라우드] ----

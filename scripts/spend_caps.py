@@ -3,9 +3,9 @@
 Terraform google provider 8.12 의 google_billing_budget 에는 spend cap 필드가 없어서(스키마 확인) 스크립트로 만든다.
 문서: https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps , .../budget-api-spend-cap (2026-12-08 확인)
 
-  상한                          서비스 ID         월 금액
-  aiplatform.googleapis.com     C7E2-9256-1C43    ₩10,000   (RAG Engine, 임베딩, 랭킹, Gemini)
-  run.googleapis.com            152E-C115-5142    ₩3,000
+  상한                          서비스 ID         월 금액 (기본값, $10 크레딧 내 ~$2 버퍼)
+  aiplatform.googleapis.com     C7E2-9256-1C43    ₩9,000    (RAG Engine, 임베딩, 랭킹, Gemini; CAP_AIPLATFORM_KRW)
+  run.googleapis.com            152E-C115-5142    ₩1,500    (Cloud Run 4개; CAP_RUN_KRW)
 
 동작: 크레딧·할인을 빼지 않은 추정 총비용이 100% 를 넘으면 그 프로젝트의 그 서비스 "새 사용"이 그달 말까지 멈춘다.
   데이터·리소스는 지워지지 않는다. 즉시 멈추지는 않아 조금 넘을 수 있고 넘은 만큼은 청구된다.
@@ -18,6 +18,7 @@ API 제약: 프로젝트 1개 + 서비스 1개, 월 단위, 알림 기준 정확
 사용법 (환경변수 PROJECT_ID, BILLING_ACCOUNT)
   uv run python scripts/spend_caps.py plan              # 만들 내용만 출력 (기본)
   uv run python scripts/spend_caps.py create --yes      # 없는 것만 만든다 (같은 이름이 있으면 건너뜀)
+  uv run python scripts/spend_caps.py update --yes      # 이미 있는 상한 예산의 월 금액을 현재 설정값으로 갱신
   uv run python scripts/spend_caps.py status            # 상태(outputState: CONFIGURED/ENFORCED/...)
   uv run python scripts/spend_caps.py lift NAME --yes   # 이번 달 상한 풀기 (AWAITING_NEXT_PERIOD)
 """
@@ -28,10 +29,16 @@ import sys
 
 API = "https://billingbudgets.googleapis.com/v1"
 CURRENCY = "KRW"
-CAPS = [  # (이름 접미사, 서비스 ID, 월 금액)
-    ("aiplatform", "C7E2-9256-1C43", 10_000),
-    ("run", "152E-C115-5142", 3_000),
-]
+
+
+def default_caps() -> list[tuple[str, str, int]]:
+    return [
+        ("aiplatform", "C7E2-9256-1C43", int(os.environ.get("CAP_AIPLATFORM_KRW", "9000"))),
+        ("run", "152E-C115-5142", int(os.environ.get("CAP_RUN_KRW", "1500"))),
+    ]
+
+
+CAPS = default_caps()
 
 
 def env(name):
@@ -83,12 +90,12 @@ def list_budgets(s, account):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "create", "status", "lift"])
+    ap.add_argument("cmd", choices=["plan", "create", "update", "status", "lift"])
     ap.add_argument("name", nargs="?", help="lift 할 예산 displayName")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
     project, account = env("PROJECT_ID"), env("BILLING_ACCOUNT")
-    bodies = [cap_body(project, *c) for c in CAPS]
+    bodies = [cap_body(project, *c) for c in default_caps()]
 
     if a.cmd == "plan":
         print(json.dumps(bodies, ensure_ascii=False, indent=2))
@@ -112,6 +119,31 @@ def main():
             if not r.ok:
                 sys.exit(f"{b['displayName']} 실패 {r.status_code}: {r.text[:500]}")
             print(f"만듦: {r.json()['name']} spendCap={r.json().get('spendCap', {}).get('outputState')}")
+        return
+    if a.cmd == "update":
+        updates = []
+        for b in bodies:
+            cur = existing.get(b["displayName"])
+            if not cur:
+                print(f"없음(create 먼저): {b['displayName']}")
+                continue
+            cur_units = str(cur.get("amount", {}).get("specifiedAmount", {}).get("units", ""))
+            new_units = b["amount"]["specifiedAmount"]["units"]
+            if cur_units == new_units:
+                print(f"그대로: {b['displayName']} ₩{int(new_units):,}")
+            else:
+                updates.append((cur["name"], b["displayName"], cur_units, b["amount"]))
+                print(f"바꿀 것: {b['displayName']} ₩{int(cur_units or 0):,} -> ₩{int(new_units):,}")
+        if not updates:
+            return
+        if not a.yes:
+            sys.exit("확인 후 --yes")
+        for res_name, dname, _, amt in updates:
+            r = s.patch(f"{API}/{res_name}", params={"updateMask": "amount,spendCap.inputState"},
+                        json={"amount": amt, "spendCap": {"inputState": "CONFIGURED"}})
+            if not r.ok:
+                sys.exit(f"{dname} 갱신 실패 {r.status_code}: {r.text[:500]}")
+            print(f"갱신됨: {dname} -> ₩{int(amt['specifiedAmount']['units']):,}")
         return
     if a.cmd == "lift":
         b = existing.get(a.name) or sys.exit(f"없음: {a.name}")

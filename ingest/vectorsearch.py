@@ -64,7 +64,7 @@ def list_indexes(collection: str, s=None) -> list[str]:
     return [guess] if exists(guess, s) else []
 
 
-def delete(name: str, s=None):
-    r = (s or session()).delete(f"{API}/{name}")
+def delete(name: str, s=None, force: bool = False):
+    r = (s or session()).delete(f"{API}/{name}", params={"force": "true"} if force else None)
     if r.status_code != 404:
         r.raise_for_status()
