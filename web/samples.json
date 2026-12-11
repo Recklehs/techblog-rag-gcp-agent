@@ -1,66 +1,66 @@
 [
  {
   "question": "배포할 때마다 CI 파이프라인이 30분 넘게 걸립니다. 빌드·테스트 시간을 줄인 사례가 있을까요?",
-  "answer": "쏘카, 토스, 우아한형제들에서 CI 파이프라인의 빌드 및 테스트 시간을 단축한 사례를 찾았습니다.\n- 상황: 쏘카는 모노레포 환경에서 캐시 미적중 시 파이프라인 실행 시간이 32분을 넘기거나 타임아웃으로 강제 종료되는 문제를 겪었습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 한 일: 쏘카는 러너 사양을 상향하고 GitHub Actions Matrix 기반 병렬 빌드와 Turborepo 캐시 사전 점검 분기 처리를 도입했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 결과: 쏘카는 캐시 미적중 시 빌드 시간을 30분대에서 5분대로 줄여 전체 파이프라인 빌드 시간을 최대 84% 단축했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 상황: 토스는 대규모 모노레포에서 2개 서비스 배포 빌드에 30분이 소요되고 레포지토리 체크아웃 시 오랜 지연과 타임아웃 오류를 겪었습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 한 일: 토스는 CircleCI Dynamic Configuration을 통해 독립 환경 병렬 파이프라인을 구성하고 모노레포를 사전 복제한 베이스 도커 이미지를 적용했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 결과: 토스는 2개 서비스 변경 기준 빌드 소요 시간을 기존 30분에서 6분으로 약 5배 단축했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 상황: 우아한형제들은 CI/CD 환경에서 테스트 수행에 10분 41초가 소요되고 병렬 테스트 도입 시 공유 의존성 격리 문제를 겪었습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)\n- 한 일: 우아한형제들은 인덱스 네임스페이스 전략과 클린업 정책 등을 적용하여 공유 의존성을 격리하고 병렬 테스트를 구현했습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)\n- 결과: 우아한형제들은 CI/CD 파이프라인의 테스트 수행 시간을 10분 41초에서 5분 3초로 줄여 2배 이상의 성능 향상을 거두었습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)",
+  "answer": "쏘카, 토스, 쇼피파이에서 대규모 빌드 및 테스트로 인해 지연되던 CI 파이프라인 시간을 단축한 사례를 찾았습니다.\n- 상황: 쏘카는 모노레포 환경에서 캐시 미적중 시 30개 이상의 앱 빌드 대기 시간이 30분 이상으로 늘어나고 워크플로우가 중단되는 문제를 겪었습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 한 일: 쏘카는 러너 사양을 상향하고 GitHub Actions Matrix 전략으로 병렬 빌드를 구축한 뒤 Turborepo dry-run으로 캐시 미적중 대상만 선별 실행하도록 개선했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 결과: 쏘카는 캐시 미적중 시 빌드 시간을 30분대에서 5분대로 단축하며 전체 CI 파이프라인 빌드 시간을 최대 84% 줄였습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)\n- 상황: 토스는 거대해진 모노레포 환경에서 저장소 체크아웃 시간 지연과 타임아웃 오류 및 리소스 부족으로 인한 빌드 병목을 겪었습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 한 일: 토스는 CircleCI Dynamic Configuration을 이용해 각 빌드를 독립된 환경에서 동적으로 병렬 실행하고 모노레포 내용을 도커 베이스 이미지로 미리 구워 변경분만 내려받게 구성했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 결과: 토스는 2개 서비스 변경 배포 기준으로 소요 시간을 기존 30분에서 6분으로 약 5배 단축했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)\n- 상황: 쇼피파이는 17만 개 이상의 테스트가 실행되는 환경에서 코어 모놀리스 CI의 95백분위수(p95) 실행 시간이 약 45분에 달해 개발 생산성 저하를 겪었습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)\n- 한 일: 쇼피파이는 디스크 증설 및 읽기 전용 캐시 공유를 적용하고 심한 병목을 유발하는 테스트를 비활성화하는 등 최적화를 진행했습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)\n- 결과: 쇼피파이는 코어 모놀리스 CI의 95백분위수(p95) 실행 시간을 45분에서 18분으로 줄였습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)",
   "sentences": [
    {
-    "text": "쏘카, 토스, 우아한형제들에서 CI 파이프라인의 빌드 및 테스트 시간을 단축한 사례를 찾았습니다.",
+    "text": "쏘카, 토스, 쇼피파이에서 대규모 빌드 및 테스트로 인해 지연되던 CI 파이프라인 시간을 단축한 사례를 찾았습니다.",
     "verdict": "supported",
-    "reason": "쏘카, 토스, 우아한형제들의 CI/CD 파이프라인 빌드 및 테스트 시간 단축 사례가 각 근거 발췌에 나타나 있습니다.",
+    "reason": "하위 문장 및 제공된 근거 자료 전체에 부합하는 요약 문장입니다.",
     "kept": true
    },
    {
-    "text": "- 상황: 쏘카는 모노레포 환경에서 캐시 미적중 시 파이프라인 실행 시간이 32분을 넘기거나 타임아웃으로 강제 종료되는 문제를 겪었습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
+    "text": "- 상황: 쏘카는 모노레포 환경에서 캐시 미적중 시 30개 이상의 앱 빌드 대기 시간이 30분 이상으로 늘어나고 워크플로우가 중단되는 문제를 겪었습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 모노레포 환경에서 파이프라인 실행 시간이 32분을 넘기거나 강제 종료되는 문제가 있었다고 명시되어 있습니다.",
+    "reason": "쏘카 발췌문에서 모노레포 환경에서 캐시 미적중 시 대기 시간이 30분 이상으로 늘어나고 워크플로우 중단 오류가 발생했다는 내용이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 한 일: 쏘카는 러너 사양을 상향하고 GitHub Actions Matrix 기반 병렬 빌드와 Turborepo 캐시 사전 점검 분기 처리를 도입했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
+    "text": "- 한 일: 쏘카는 러너 사양을 상향하고 GitHub Actions Matrix 전략으로 병렬 빌드를 구축한 뒤 Turborepo dry-run으로 캐시 미적중 대상만 선별 실행하도록 개선했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 러너 사양 개선, GitHub Actions Matrix 기반 병렬 빌드, Turborepo 캐시 사전 점검 및 분기 처리가 언급되어 있습니다.",
+    "reason": "쏘카 발췌문에서 러너 사양 상향, GitHub Workflow Matrix 병렬 빌드 도입, turborepo dry-run 기반 캐시 미적중 패키지 선별 빌드 적용이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 결과: 쏘카는 캐시 미적중 시 빌드 시간을 30분대에서 5분대로 줄여 전체 파이프라인 빌드 시간을 최대 84% 단축했습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
+    "text": "- 결과: 쏘카는 캐시 미적중 시 빌드 시간을 30분대에서 5분대로 단축하며 전체 CI 파이프라인 빌드 시간을 최대 84% 줄였습니다. [socar] FE Core팀의 CI 속도전: 캐시 전략을 활용한 병렬 빌드(https://tech.socar.kr/fe/2025/06/11/monorepo-ci-cd-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 캐시 미적중 시 30분대에서 5분대로 단축하고 전체 CI 파이프라인 빌드 시간을 최대 84%까지 단축했다는 내용이 있습니다.",
+    "reason": "쏘카 발췌문에서 전체 CI 파이프라인 빌드 시간 최대 84% 단축 및 미적중 시 30분대에서 5분대 단축 내용이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 상황: 토스는 대규모 모노레포에서 2개 서비스 배포 빌드에 30분이 소요되고 레포지토리 체크아웃 시 오랜 지연과 타임아웃 오류를 겪었습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
+    "text": "- 상황: 토스는 거대해진 모노레포 환경에서 저장소 체크아웃 시간 지연과 타임아웃 오류 및 리소스 부족으로 인한 빌드 병목을 겪었습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 2개 서비스 배포 빌드 시 기존 30분이 걸렸고, 레포 체크아웃 시 오랜 지연 및 타임아웃 오류가 발생했다는 내용이 있습니다.",
+    "reason": "토스 발췌문에서 모노레포 체크아웃 시 오랜 지연 및 타임아웃 오류, CPU·메모리 리소스 제약으로 인한 병목 내용이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 한 일: 토스는 CircleCI Dynamic Configuration을 통해 독립 환경 병렬 파이프라인을 구성하고 모노레포를 사전 복제한 베이스 도커 이미지를 적용했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
+    "text": "- 한 일: 토스는 CircleCI Dynamic Configuration을 이용해 각 빌드를 독립된 환경에서 동적으로 병렬 실행하고 모노레포 내용을 도커 베이스 이미지로 미리 구워 변경분만 내려받게 구성했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 CircleCI Dynamic Configuration을 이용한 독립 환경 병렬 파이프라인 구성과 모노레포를 미리 복제한 도커 베이스 이미지 적용 내용이 있습니다.",
+    "reason": "토스 발췌문에서 CircleCI Dynamic Configuration을 통한 독립 환경 동적 실행 및 도커 베이스 이미지 사전 복제 방식이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 결과: 토스는 2개 서비스 변경 기준 빌드 소요 시간을 기존 30분에서 6분으로 약 5배 단축했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
+    "text": "- 결과: 토스는 2개 서비스 변경 배포 기준으로 소요 시간을 기존 30분에서 6분으로 약 5배 단축했습니다. [toss] 200여개 서비스 모노레포의 파이프라인 최적화(https://toss.tech/article/monorepo-pipeline)",
     "verdict": "supported",
-    "reason": "발췌문에 2개 서비스 변경 기준 30분에서 6분으로 약 5배 시간을 아낄 수 있었다고 적혀 있습니다.",
+    "reason": "토스 발췌문에서 2개 서비스 변경 기준 30분에서 6분으로 약 5배 단축했다는 수치가 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 상황: 우아한형제들은 CI/CD 환경에서 테스트 수행에 10분 41초가 소요되고 병렬 테스트 도입 시 공유 의존성 격리 문제를 겪었습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)",
+    "text": "- 상황: 쇼피파이는 17만 개 이상의 테스트가 실행되는 환경에서 코어 모놀리스 CI의 95백분위수(p95) 실행 시간이 약 45분에 달해 개발 생산성 저하를 겪었습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)",
     "verdict": "supported",
-    "reason": "발췌문에 병렬 테스트 이전 CI/CD 기준 수행 시간이 10분 41초였으며 공유 의존성 격리 문제로 실패했다는 내용이 있습니다.",
+    "reason": "쇼피파이 발췌문에서 17만 개 이상 테스트 환경 및 코어 모놀리스 CI p95가 약 45분에 달해 개발자가 겪은 불편 사항이 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 한 일: 우아한형제들은 인덱스 네임스페이스 전략과 클린업 정책 등을 적용하여 공유 의존성을 격리하고 병렬 테스트를 구현했습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)",
+    "text": "- 한 일: 쇼피파이는 디스크 증설 및 읽기 전용 캐시 공유를 적용하고 심한 병목을 유발하는 테스트를 비활성화하는 등 최적화를 진행했습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)",
     "verdict": "supported",
-    "reason": "발췌문에 네임스페이스 전략, 클린업 정책 도입 등을 통해 문제를 해결하고 병렬 테스트를 적용했다는 내용이 있습니다.",
+    "reason": "쇼피파이 발췌문에서 디스크 증설, 읽기 전용 캐시 공유, 병목 유발 테스트의 비활성화(임시 제거) 조치가 확인됩니다.",
     "kept": true
    },
    {
-    "text": "- 결과: 우아한형제들은 CI/CD 파이프라인의 테스트 수행 시간을 10분 41초에서 5분 3초로 줄여 2배 이상의 성능 향상을 거두었습니다. [woowahan] Elasticsearch 병렬 테스트를 향한 여정(https://techblog.woowahan.com/18486/)",
+    "text": "- 결과: 쇼피파이는 코어 모놀리스 CI의 95백분위수(p95) 실행 시간을 45분에서 18분으로 줄였습니다. [shopify] Keeping Developers Happy with a Fast CI(https://shopify.engineering/faster-shopify-ci)",
     "verdict": "supported",
-    "reason": "발췌문에 CI/CD 기준 10분 41초에서 5분 3초로 줄여 2배 이상의 테스트 수행 성능 향상을 이루었다는 내용이 명시되어 있습니다.",
+    "reason": "쇼피파이 발췌문에서 코어 모놀리스 CI의 p95 실행 시간을 45분에서 18분으로 줄였다는 내용이 확인됩니다.",
     "kept": true
    }
   ],
@@ -78,10 +78,10 @@
     "lang": "ko"
    },
    {
-    "company": "woowahan",
-    "title": "Elasticsearch 병렬 테스트를 향한 여정",
-    "url": "https://techblog.woowahan.com/18486/",
-    "lang": "ko"
+    "company": "shopify",
+    "title": "Keeping Developers Happy with a Fast CI",
+    "url": "https://shopify.engineering/faster-shopify-ci",
+    "lang": "en"
    }
   ],
   "verified": true,
@@ -89,86 +89,62 @@
  },
  {
   "question": "커스텀 포크까지 해서 쓰던 오래된 Rails 버전을 최신 메이저 버전으로 올려야 합니다. 대규모 모놀리스에서 프레임워크 업그레이드를 빠르고 안전하게 진행하는 방법이 궁금합니다.",
-  "answer": "대규모 Rails 모놀리스 애플리케이션에서 듀얼 부팅, 점진적 롤아웃, 자동화된 업그레이드 파이프라인을 구축해 프레임워크를 최신화한 GitHub와 Shopify의 사례를 찾았습니다.\n- 상황: GitHub는 대규모 트래픽을 처리하는 환경에서 신규 기능 개발을 중단하지 않고 Rails 3.2에서 5.2로 업그레이드해야 했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)\n- 한 일: GitHub는 장기 브랜치를 두는 대신 두 개의 Gemfile.lock을 사용해 현재 버전과 차기 버전을 듀얼 부팅할 수 있게 만들고 조건부 로딩으로 코드를 지속 배포했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)\n- 결과: GitHub는 1년 반 동안 기술 부채를 정리하며 메인 애플리케이션을 Rails 5.2.1로 성공적으로 업그레이드했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)\n- 상황: GitHub는 과거 Rails의 커스텀 포크 버전에서 최신 안정 릴리스로 전환하는 데 수개월이 걸리고 두 개의 Gemfile을 유지해야 했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- 한 일: GitHub는 매주 Rails main 브랜치의 최신 커밋으로 버전을 올리는 자동화 풀 리퀘스트를 생성하고 빌드 통과 후 배포하도록 자동화했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- 결과: GitHub는 수개월이 걸리던 업그레이드 소요 기간을 일주일 이내로 단축했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- 상황: Shopify는 몽키 패치 유지보수 비용을 줄이고 커뮤니티 지원 버전을 유지하기 위해 대규모 모놀리스를 Rails 4.2에서 5.0으로 업그레이드해야 했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- 한 일: Shopify는 하위 호환 분기문과 두 Rails 버전을 모두 검증하는 CI를 구성하고, 소규모 서버에 먼저 배포해 문제를 검증한 뒤 롤백하는 점진적 롤아웃을 반복했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- 결과: Shopify는 Rails 생태계의 여러 버그를 찾아내 수정하면서 약 1년에 걸쳐 Rails 5.0으로 100% 롤아웃을 완료했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
+  "answer": "대규모 Rails 모놀리스 환경에서 프레임워크를 최신 메이저 버전으로 업그레이드한 Shopify와 GitHub의 사례를 찾았습니다.\n- 상황: Shopify는 거대한 모놀리스 애플리케이션에서 몽키패치 유지보수 비용을 줄이고 최신 기능을 활용하기 위해 Rails 4.2에서 5.0으로 업그레이드를 진행해야 했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- 한 일: Shopify는 폐기 예정 기능을 제거하고 젬 의존성을 정리한 뒤, 조건문과 듀얼 CI(Rails 4.2와 5.0)를 적용해 코드베이스 호환성을 유지하면서 소수 서버에 점진적으로 롤아웃했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- 결과: Shopify는 소수 서버에 먼저 배포해 테스트 스위트에서 잡지 못한 직렬화 등의 호환성 문제를 사전에 발견하고 수정하는 과정을 반복하며 100% 롤아웃을 완료했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)\n- 상황: GitHub은 과거 커스텀 포크 버전의 Rails에서 최신 안정 버전으로 마이그레이션하고 호환성을 확보하느라 수개월을 소모하는 문제를 겪었습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- 한 일: GitHub은 주간 단위로 Rails main 브랜치의 최신 커밋으로 버전을 올리는 자동 PR 워크플로를 도입하고 철저한 테스트 스위트와 점진적 롤아웃 체계를 구축했습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)\n- 결과: GitHub은 수개월이 걸리던 Rails 업그레이드 소요 기간을 일주일 이내로 대폭 줄이고 애플리케이션의 회귀 문제를 프로덕션 배포 전에 빠르게 식별할 수 있게 되었습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
   "sentences": [
    {
-    "text": "대규모 Rails 모놀리스 애플리케이션에서 듀얼 부팅, 점진적 롤아웃, 자동화된 업그레이드 파이프라인을 구축해 프레임워크를 최신화한 GitHub와 Shopify의 사례를 찾았습니다.",
+    "text": "대규모 Rails 모놀리스 환경에서 프레임워크를 최신 메이저 버전으로 업그레이드한 Shopify와 GitHub의 사례를 찾았습니다.",
     "verdict": "supported",
-    "reason": "하위 문장들과 인용된 GitHub 및 Shopify의 기술 블로그 발췌를 통해 요약 내용이 모두 확인됩니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 상황: GitHub는 대규모 트래픽을 처리하는 환경에서 신규 기능 개발을 중단하지 않고 Rails 3.2에서 5.2로 업그레이드해야 했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)",
+    "text": "- 상황: Shopify는 거대한 모놀리스 애플리케이션에서 몽키패치 유지보수 비용을 줄이고 최신 기능을 활용하기 위해 Rails 4.2에서 5.0으로 업그레이드를 진행해야 했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
     "verdict": "supported",
-    "reason": "대규모 트래픽 환경에서 신규 기능 개발을 중단하지 않고 Rails 3.2에서 5.2로 업그레이드해야 했다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 한 일: GitHub는 장기 브랜치를 두는 대신 두 개의 Gemfile.lock을 사용해 현재 버전과 차기 버전을 듀얼 부팅할 수 있게 만들고 조건부 로딩으로 코드를 지속 배포했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)",
+    "text": "- 한 일: Shopify는 폐기 예정 기능을 제거하고 젬 의존성을 정리한 뒤, 조건문과 듀얼 CI(Rails 4.2와 5.0)를 적용해 코드베이스 호환성을 유지하면서 소수 서버에 점진적으로 롤아웃했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
     "verdict": "supported",
-    "reason": "장기 브랜치 대신 두 개의 Gemfile.lock을 사용해 듀얼 부팅하고 조건부 로딩으로 지속 배포했다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 결과: GitHub는 1년 반 동안 기술 부채를 정리하며 메인 애플리케이션을 Rails 5.2.1로 성공적으로 업그레이드했습니다. [GitHub] Upgrading GitHub from Rails 3.2 to 5.2(https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/)",
+    "text": "- 결과: Shopify는 소수 서버에 먼저 배포해 테스트 스위트에서 잡지 못한 직렬화 등의 호환성 문제를 사전에 발견하고 수정하는 과정을 반복하며 100% 롤아웃을 완료했습니다. [shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
     "verdict": "supported",
-    "reason": "1년 반 동안 기술 부채를 정리하며 메인 애플리케이션을 Rails 5.2.1로 업그레이드했다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 상황: GitHub는 과거 Rails의 커스텀 포크 버전에서 최신 안정 릴리스로 전환하는 데 수개월이 걸리고 두 개의 Gemfile을 유지해야 했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
+    "text": "- 상황: GitHub은 과거 커스텀 포크 버전의 Rails에서 최신 안정 버전으로 마이그레이션하고 호환성을 확보하느라 수개월을 소모하는 문제를 겪었습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
     "verdict": "supported",
-    "reason": "과거 커스텀 포크 버전에서 최신 안정 릴리스로 전환하는 데 수개월이 걸리고 두 개의 Gemfile을 유지해야 했다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 한 일: GitHub는 매주 Rails main 브랜치의 최신 커밋으로 버전을 올리는 자동화 풀 리퀘스트를 생성하고 빌드 통과 후 배포하도록 자동화했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
+    "text": "- 한 일: GitHub은 주간 단위로 Rails main 브랜치의 최신 커밋으로 버전을 올리는 자동 PR 워크플로를 도입하고 철저한 테스트 스위트와 점진적 롤아웃 체계를 구축했습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
     "verdict": "supported",
-    "reason": "매주 월요일 Rails main 브랜치의 최신 커밋으로 버전을 올리는 자동화 풀 리퀘스트를 생성하고 빌드 통과 후 배포한다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    },
    {
-    "text": "- 결과: GitHub는 수개월이 걸리던 업그레이드 소요 기간을 일주일 이내로 단축했습니다. [GitHub] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
+    "text": "- 결과: GitHub은 수개월이 걸리던 Rails 업그레이드 소요 기간을 일주일 이내로 대폭 줄이고 애플리케이션의 회귀 문제를 프로덕션 배포 전에 빠르게 식별할 수 있게 되었습니다. [github] Building GitHub with Ruby and Rails(https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/)",
     "verdict": "supported",
-    "reason": "수개월이 걸리던 업그레이드 소요 기간을 일주일 이내로 단축했다는 내용이 발췌문에 명시되어 있습니다.",
-    "kept": true
-   },
-   {
-    "text": "- 상황: Shopify는 몽키 패치 유지보수 비용을 줄이고 커뮤니티 지원 버전을 유지하기 위해 대규모 모놀리스를 Rails 4.2에서 5.0으로 업그레이드해야 했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
-    "verdict": "supported",
-    "reason": "몽키 패치 유지보수 비용을 줄이고 커뮤니티 지원 버전을 유지하기 위해 대규모 모놀리스를 Rails 4.2에서 5.0으로 업그레이드했다는 내용이 발췌문에 명시되어 있습니다.",
-    "kept": true
-   },
-   {
-    "text": "- 한 일: Shopify는 하위 호환 분기문과 두 Rails 버전을 모두 검증하는 CI를 구성하고, 소규모 서버에 먼저 배포해 문제를 검증한 뒤 롤백하는 점진적 롤아웃을 반복했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
-    "verdict": "supported",
-    "reason": "하위 호환 분기문, 두 Rails 버전을 모두 검증하는 CI, 소규모 서버 배포 후 문제 검증 및 롤백을 반복하는 점진적 롤아웃 내용이 발췌문에 명시되어 있습니다.",
-    "kept": true
-   },
-   {
-    "text": "- 결과: Shopify는 Rails 생태계의 여러 버그를 찾아내 수정하면서 약 1년에 걸쳐 Rails 5.0으로 100% 롤아웃을 완료했습니다. [Shopify] Upgrading Shopify to Rails 5(https://shopify.engineering/upgrading-shopify-to-rails-5-0)",
-    "verdict": "supported",
-    "reason": "Rails 생태계의 여러 버그를 찾아내 수정하면서 약 1년에 걸쳐 Rails 5.0으로 100% 롤아웃을 완료했다는 내용이 발췌문에 명시되어 있습니다.",
+    "reason": "",
     "kept": true
    }
   ],
   "sources": [
    {
-    "company": "github",
-    "title": "Upgrading GitHub from Rails 3.2 to 5.2",
-    "url": "https://github.blog/engineering/infrastructure/upgrading-github-from-rails-3-2-to-5-2/",
+    "company": "shopify",
+    "title": "Upgrading Shopify to Rails 5",
+    "url": "https://shopify.engineering/upgrading-shopify-to-rails-5-0",
     "lang": "en"
    },
    {
     "company": "github",
     "title": "Building GitHub with Ruby and Rails",
     "url": "https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/",
-    "lang": "en"
-   },
-   {
-    "company": "shopify",
-    "title": "Upgrading Shopify to Rails 5",
-    "url": "https://shopify.engineering/upgrading-shopify-to-rails-5-0",
     "lang": "en"
    }
   ],
