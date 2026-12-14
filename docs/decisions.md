@@ -81,7 +81,7 @@ techblog-rag 의 `docs/decisions.md`(D-001~D-015)와 같은 형식. 번호는 D-
 
 ## D-G09. 비용 보호: 지출 상한 2개 + 전체 알림 예산 + 실행 전 예상 비용 확인 (2026-12-08)
 
-**배경**: 프로젝트 `techblog-rag-agent`, 결제 계정은 유료 계정(무료 체험 아님), 통화 KRW. 크레딧은 Google Developer Program 월 크레딧 약 ₩13,436 하나뿐이고 넘으면 카드로 청구된다.
+**배경**: 프로젝트 `<YOUR_PROJECT_ID>`, 결제 계정은 유료 계정(무료 체험 아님), 통화 KRW. 크레딧은 Google Developer Program 월 크레딧 약 ₩13,436 하나뿐이고 넘으면 카드로 청구된다.
 
 **결정**
 1. **지출 상한(spend cap) 예산 2개** (`scripts/spend_caps.py`, `make caps`, tf-base 보다 먼저):

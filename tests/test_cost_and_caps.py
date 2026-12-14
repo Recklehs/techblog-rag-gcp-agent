@@ -51,12 +51,12 @@ def test_estimate_import_items(tmp_path, monkeypatch):
 def test_spend_cap_bodies_follow_api_rules(monkeypatch):
     monkeypatch.delenv("CAP_AIPLATFORM_KRW", raising=False)
     monkeypatch.delenv("CAP_RUN_KRW", raising=False)
-    bodies = [caps.cap_body("techblog-rag-agent", *c) for c in caps.default_caps()]
+    bodies = [caps.cap_body("test-project", *c) for c in caps.default_caps()]
     assert [b["amount"]["specifiedAmount"]["units"] for b in bodies] == ["9000", "1500"]
     assert [b["budgetFilter"]["services"] for b in bodies] == [["services/C7E2-9256-1C43"], ["services/152E-C115-5142"]]
     for b in bodies:
         f = b["budgetFilter"]
-        assert f["projects"] == ["projects/techblog-rag-agent"] and len(f["services"]) == 1
+        assert f["projects"] == ["projects/test-project"] and len(f["services"]) == 1
         assert f["creditTypesTreatment"] == "EXCLUDE_ALL_CREDITS" and f["calendarPeriod"] == "MONTH"
         assert [r["thresholdPercent"] for r in b["thresholdRules"]] == [0.5, 0.8, 1.0]
         assert {r["spendBasis"] for r in b["thresholdRules"]} == {"CURRENT_SPEND"}

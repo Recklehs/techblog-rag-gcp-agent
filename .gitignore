@@ -25,3 +25,5 @@ terraform.tfvars
 # 화면 빌드
 node_modules/
 web/static/
+# macOS
+.DS_Store

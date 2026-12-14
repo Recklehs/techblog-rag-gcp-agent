@@ -3,6 +3,7 @@
 국내외 기업 기술 블로그 9,384개 글(한국어·영어, techblog-rag 말뭉치 v2)에서 "비슷한 문제를 겪은 사례"를 찾아 근거 링크와 A2A 문장별 검증 결과까지 돌려주는 멀티 에이전트 서비스.
 
 - **라이브 데모**: https://techblog-web-k57gwnl46q-uc.a.run.app *(로그인 없이 실제 실행 결과 미리보기 지원, Google 로그인 시 하루 10회 직접 질문)*
+- **Part 1 (오프라인 RAG 파이프라인 & 평가 기준선)**: [Recklehs/techblog-rag](https://github.com/Recklehs/techblog-rag) — 9,384편 크롤링·청킹·임베딩·리랭킹 파이프라인, Dual LLM-as-a-Judge `qrels v4.4` 평가셋, 자체 호스팅 기준선(`nDCG@10 0.757`). 이 저장소(Part 2)는 동일한 말뭉치와 `qrels v4.4` 평가셋으로 GCP 관리형 멀티 에이전트 서비스를 배포·비교한다.
 - **핵심 스택**: GCP Cloud Run 4개(최소 권한 SA 4개), Terraform IaC, Vertex AI RAG Engine(Serverless + Vector Search 2.0), Vertex Ranking API, Google ADK(`McpToolset`, `RemoteA2aAgent`, `to_a2a()`), Firestore
 
 ```
@@ -34,7 +35,7 @@ GCS: docs/{v1_00..v1_08,addon}/<post_id>.txt (약 1,000개 단위 10개 배치)
 | `mcp_server/` | MCP 서버(`search_techblog`), 검색·글 단위 묶기(`search.py`), Dockerfile |
 | `infra/terraform/` | API, 버킷, Artifact Registry, 서비스 계정 4개(최소 권한), Firestore, Cloud Run 4개, 로그, 예산 알림 |
 | `eval/` | 검색 평가: 116문항(`run_eval.py`)과 기준선 비교(`compare.py`, `metrics.py`). 답변 평가: 20문항(`answer_eval.py`) |
-| `docs/decisions.md` | 결정 기록 D-G01~D-G12 |
+| `docs/decisions.md` | 결정 기록 D-G01~D-G13 |
 | `scripts/spend_caps.py` | 지출 상한 예산 2개 (Billing Budget API) |
 
 서비스 간 호출과 권한 (D-G11):
@@ -81,7 +82,7 @@ make tf-init
 
 ### 콘솔 수동 단계 (Google 로그인)
 
-Terraform 으로 만들 수 없는 부분이다. 프로젝트 `techblog-rag-agent` 에서:
+Terraform 으로 만들 수 없는 부분이다. 프로젝트 `<YOUR_PROJECT_ID>` 에서:
 
 1. **Google 인증 플랫폼 → 브랜딩(OAuth 동의 화면)**: 앱 이름, 지원 이메일. 대상은 **외부**, 범위는 기본(openid, email, profile)만.
    게시 상태가 "테스트"면 등록한 테스트 사용자만 로그인된다. 아무 Google 계정이나 쓰게 하려면 "프로덕션으로 게시"(기본 범위만 쓰면 Google 검증 심사 없음).
